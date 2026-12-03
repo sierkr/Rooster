@@ -17,7 +17,7 @@ import { esc,
   assertBezettingGeldig, controleerAlleBezettingen,
 } from '../helpers.js';
 import { renderRegView } from './regels.js';
-import { STANDAARD_WACHTWOORD } from '../helpers.js';
+import { STANDAARD_WACHTWOORD, inlogNaam } from '../helpers.js';
 import { openSheet, closeSheet } from '../sheets.js';
 import { IMPORT_SHEET, actImportFile, actImportSchrijven, actImportAnnuleren, actZetImportJaar } from '../import.js';
 import { actExportJaar } from '../export.js';
@@ -152,6 +152,7 @@ async function _tekenGebView(container) {
         <div class="gebruiker-hoofd">
           <div style="flex: 1; min-width: 0;">
             <div style="font-weight: 500; overflow: hidden; text-overflow: ellipsis;">${esc(g.naam || g.email)}</div>
+            ${g.email ? `<div class="muted" style="overflow: hidden; text-overflow: ellipsis;">Inlognaam: ${esc(inlogNaam(g.email))}</div>` : ''}
             ${rad ? `<div class="muted">${rad.code} · ${esc(rad.achternaam)}</div>` : ''}
           </div>
           <span class="rol-badge rol-${g.rol}">${titel}</span>

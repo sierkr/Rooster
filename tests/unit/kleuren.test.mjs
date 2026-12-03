@@ -67,3 +67,12 @@ test('Excel: zwart per letter komt van dezelfde functie als de kleur', () => {
   assert.equal(z.Q, true);    // terugval, automatisch
   assert.equal(z.X, false);
 });
+
+// v3.43.0: inlognaam zoals iemand hem intypt.
+import { inlogNaam } from '../../app/helpers.js';
+test('inlognaam: @rooster.intern eraf, ander adres volledig', () => {
+  assert.equal(inlogNaam('gerwin.jansen@rooster.intern'), 'gerwin.jansen');
+  assert.equal(inlogNaam('Piet.Bos2@Rooster.Intern'), 'Piet.Bos2');
+  assert.equal(inlogNaam('Gerwin@Rooster.nl'), 'Gerwin@Rooster.nl');
+  assert.equal(inlogNaam(''), '');
+});

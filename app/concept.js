@@ -22,13 +22,18 @@
 import { state, DAGEN_NL } from './state.js';
 import { isoWeekVan } from './helpers.js';
 
-// De drie kolommen rechts van de radiologen, zoals in Excel (P, Q, R).
+// De kolommen rechts van de radiologen, zoals in Excel (P, Q, R, S).
 // De id's beginnen met '_' zodat ze nooit samenvallen met een stoel-id
 // (stoel "P" bestaat namelijk ook).
+// v3.44.0: S = de dagopmerking (dezelfde als in de kalender van Overzicht).
+// De kop is het hele woord: de kolom is precies zo breed als "Dagopmerking"
+// (wens Sierk); een langere opmerking loopt uit op puntjes.
+export const OPM_KOLOM = '_opm';
 export const EXTRA_KOLOMMEN = [
   { id: '_dienst', header: 'P', titel: 'Dienst' },
   { id: '_bespr',  header: 'Q', titel: 'Bespreking' },
   { id: '_interv', header: 'R', titel: 'Interventie' },
+  { id: OPM_KOLOM, header: 'Dagopmerking', titel: 'Dagopmerking (kolom S in Excel) — dezelfde als in de kalender van Overzicht' },
 ];
 const EXTRA_IDS = new Set(EXTRA_KOLOMMEN.map(k => k.id));
 export function isExtraKolom(kolomId) { return EXTRA_IDS.has(kolomId); }
@@ -52,7 +57,10 @@ export function tekstNaarCodes(tekst) {
   return String(tekst || '').split(/[,/;\s]+/).map(x => x.trim()).filter(Boolean);
 }
 
+// Een dagopmerking staat in de cel op één regel: regeleindes worden een spatie.
+// (Een invoervakje kan geen regeleindes bevatten; in de kalender wel.)
 export function normaliseer(tekst, kolomId) {
+  if (kolomId === OPM_KOLOM) return String(tekst || '').replace(/\s*[\r\n]+\s*/g, ' ').trim();
   if (isExtraKolom(kolomId)) return String(tekst || '').trim();
   return tekstNaarCodes(tekst).join(',');
 }
@@ -63,6 +71,7 @@ export function liveTekst(dag, kolomId) {
   if (kolomId === '_dienst') return dag.dienst?.dag ? String(dag.dienst.dag) : '';
   if (kolomId === '_bespr')  return dag.bespreking ? String(dag.bespreking) : '';
   if (kolomId === '_interv') return dag.interventie ? String(dag.interventie) : '';
+  if (kolomId === OPM_KOLOM) return typeof dag.opmerking === 'string' ? dag.opmerking : '';
   return codesNaarTekst(dag.toewijzingen?.[kolomId]);
 }
 
@@ -81,15 +90,19 @@ export function conceptNaInvoer(concept, indelingMap, datum, kolomId, invoer) {
   const tekst = normaliseer(invoer, kolomId);
   const voor = concept[sleutel] || null;
   const was = voor ? voor.was : liveTekst(indelingMap[datum], kolomId);
-  const na = (tekst === was) ? null : { nieuw: tekst, was };
+  // Gelijk aan het rooster (ook als alleen de regeleindes van een
+  // dagopmerking verschillen) → de cel gaat uit het concept.
+  const na = (tekst === was || tekst === normaliseer(was, kolomId)) ? null : { nieuw: tekst, was };
   return { sleutel, voor, na };
 }
 
 // ---- Rooster met het concept erover heen ---------------------------------------
 // Bouwt de dag zoals hij na publiceren zou zijn, in het formaat van de import
 // (zodat dezelfde schrijfweg hem kan wegschrijven). Velden die het concept niet
-// raakt — opmerkingen, vakantieplanning, avond- en nachtdienst — komen er niet
-// in en blijven dus staan zoals ze in het rooster staan.
+// raakt — cel-opmerkingen, vakantieplanning, avond- en nachtdienst — komen er
+// niet in en blijven dus staan zoals ze in het rooster staan. De dagopmerking
+// (v3.44.0) komt er alleen in als hij in het concept staat; anders blijft hij
+// ook staan zoals hij is.
 export function dagMetConcept(datum, liveDag, conceptCellen) {
   const toewijzingen = {};
   Object.entries(liveDag?.toewijzingen || {}).forEach(([k, v]) => {
@@ -99,11 +112,13 @@ export function dagMetConcept(datum, liveDag, conceptCellen) {
   let dienst      = liveTekst(liveDag, '_dienst');
   let bespreking  = liveTekst(liveDag, '_bespr');
   let interventie = liveTekst(liveDag, '_interv');
+  let opmerking; // undefined = niet in het concept → niet aanraken
 
   (conceptCellen || []).forEach(({ kolomId, nieuw }) => {
     if (kolomId === '_dienst')      dienst = nieuw;
     else if (kolomId === '_bespr')  bespreking = nieuw;
     else if (kolomId === '_interv') interventie = nieuw;
+    else if (kolomId === OPM_KOLOM) opmerking = nieuw;
     else {
       const codes = tekstNaarCodes(nieuw);
       if (codes.length) toewijzingen[kolomId] = codes;
@@ -112,7 +127,7 @@ export function dagMetConcept(datum, liveDag, conceptCellen) {
   });
 
   const d = new Date(datum + 'T12:00:00');
-  return {
+  const uit = {
     datum,
     weeknr: isoWeekVan(datum),
     dag: DAGEN_NL[d.getDay() === 0 ? 6 : d.getDay() - 1],
@@ -121,6 +136,8 @@ export function dagMetConcept(datum, liveDag, conceptCellen) {
     bespreking: bespreking || null,
     interventie: interventie || null,
   };
+  if (opmerking !== undefined) uit.opmerking = opmerking || null;
+  return uit;
 }
 
 // Groepeert het concept per datum: { datum: [{ sleutel, kolomId, nieuw, was }] }
@@ -181,7 +198,9 @@ export function bouwPublicatie(concept, indelingMap, vandaag, grens) {
     per[datum].forEach(c => {
       opruimen[c.sleutel] = c.nieuw;
       const rooster = liveTekst(live, c.kolomId);
-      if (rooster === c.nieuw) return; // staat er al zo — niets te doen
+      // Staat er al zo — niets te doen. (Een dagopmerking die alleen in zijn
+      // regeleindes verschilt, laten we ook staan: niet onnodig plat slaan.)
+      if (rooster === c.nieuw || normaliseer(rooster, c.kolomId) === c.nieuw) return;
       const cel = { datum, kolomId: c.kolomId, rooster, nieuw: c.nieuw, was: c.was };
       echt.push(c);
       cellen.push(cel);
@@ -200,17 +219,54 @@ export function bouwPublicatie(concept, indelingMap, vandaag, grens) {
 // ---- Plakken --------------------------------------------------------------------
 // Tekst van het klembord (uit Excel of uit het raster zelf) → rijen × kolommen.
 // Excel zet tabs tussen de cellen en een regeleinde na elke rij (ook na de
-// laatste). Aanhalingstekens rond een cel (Excel doet dat bij een regeleinde
-// in de cel) halen we weg.
+// laatste). Een cel met een regeleinde, tab of aanhalingsteken erin zet Excel
+// tussen aanhalingstekens (en "" voor een aanhalingsteken in de cel).
+// v3.44.0: zo'n cel wordt nu als één cel gelezen. Tot 3.43.0 werd eerst op
+// regeleindes gesplitst, zodat een opmerking van twee regels uit Excel de rest
+// van het geplakte blok een rij opschoof.
 export function leesKlembord(tekst) {
-  let regels = String(tekst || '').replace(/\r\n?/g, '\n').split('\n');
-  if (regels.length > 1 && regels[regels.length - 1] === '') regels = regels.slice(0, -1);
-  return regels.map(r => r.split('\t').map(c => {
-    const t = c.trim();
-    return (t.length >= 2 && t.startsWith('"') && t.endsWith('"')) ? t.slice(1, -1).replace(/""/g, '"').trim() : t;
-  }));
+  const s = String(tekst || '').replace(/\r\n?/g, '\n');
+  const rijen = [];
+  let rij = [];
+  let cel = '';
+  let i = 0;
+  let celBegin = true;
+  while (i < s.length) {
+    const ch = s[i];
+    if (celBegin && ch === '"') {
+      // Cel tussen aanhalingstekens: lezen tot het afsluitende teken.
+      let j = i + 1;
+      let inhoud = '';
+      let dicht = false;
+      while (j < s.length) {
+        if (s[j] === '"') {
+          if (s[j + 1] === '"') { inhoud += '"'; j += 2; continue; }
+          dicht = true; j++; break;
+        }
+        inhoud += s[j]; j++;
+      }
+      if (dicht && (j >= s.length || s[j] === '\t' || s[j] === '\n')) {
+        cel = inhoud; i = j; celBegin = false; continue;
+      }
+      // Geen nette cel tussen aanhalingstekens: gewoon als tekst lezen.
+    }
+    celBegin = false;
+    if (ch === '\t') { rij.push(cel); cel = ''; celBegin = true; i++; continue; }
+    if (ch === '\n') { rij.push(cel); rijen.push(rij); rij = []; cel = ''; celBegin = true; i++; continue; }
+    cel += ch; i++;
+  }
+  if (!celBegin || cel !== '' || rij.length) { rij.push(cel); rijen.push(rij); }
+  if (!rijen.length) rijen.push(['']);
+  return rijen.map(r => r.map(c => c.trim()));
 }
 
+// Een cel met een tab, regeleinde of aanhalingsteken gaat tussen
+// aanhalingstekens, zoals Excel het doet — dan leest Excel (en leesKlembord)
+// hem terug als één cel.
 export function maakKlembord(rijen) {
-  return rijen.map(r => r.join('\t')).join('\n');
+  const cel = (c) => {
+    const t = String(c ?? '');
+    return /[\t\n\r"]/.test(t) ? `"${t.replace(/"/g, '""')}"` : t;
+  };
+  return rijen.map(r => r.map(cel).join('\t')).join('\n');
 }

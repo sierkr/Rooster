@@ -134,6 +134,11 @@
   .ind-cel.ind-leeg { background: #fff; }
   .ind-cel.ind-onbezet { background-image: repeating-linear-gradient(45deg, rgba(0,0,0,0.05) 0 4px, transparent 4px 8px); }
   .ind-cel.ind-extra { font-weight: 400; color: #3a3a38; }
+  /* v3.44.0 Dagopmerking: de kop bepaalt de breedte (het tekstvakje telt niet
+     mee: breedte 0, minstens de hele cel); langere tekst loopt uit op puntjes. */
+  .ind-tabel td.ind-opm { text-align: left; }
+  .ind-opm-tekst { display: block; width: 0; min-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .ind-invoer.ind-invoer-opm { width: 18em; min-width: 100%; max-width: 75vw; text-align: left; font-weight: 400; padding: 0 4px; }
   .ind-cel.ind-concept { border-bottom: 3px solid #7f56d9; font-style: italic; }
   .ind-cel.ind-concept.ind-leeg { background: #f3effc; }
   .ind-cel.ind-waarsch { box-shadow: inset 0 0 0 2px #ef9f27; }

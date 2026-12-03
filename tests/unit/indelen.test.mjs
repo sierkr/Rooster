@@ -10,6 +10,7 @@ import {
   normaliseer, tekstNaarCodes, codesNaarTekst, liveTekst, zichtbareTekst,
   conceptNaInvoer, dagMetConcept, bouwPublicatie, indelingMetConcept,
   metIndelingMap, leesKlembord, maakKlembord, celSleutel, splitsSleutel,
+  EXTRA_KOLOMMEN, OPM_KOLOM,
 } from '../../app/concept.js';
 
 beforeEach(() => {
@@ -260,4 +261,88 @@ test('keuzelijst-standen: vier keuzes, menu is de standaard', async () => {
   const { INDELEN_STANDEN, INDELEN_STAND_STANDAARD } = await import('../../app/state.js');
   assert.deepEqual(INDELEN_STANDEN.map(s => s.id), ['menu', 'balk', 'blad', 'uit']);
   assert.equal(INDELEN_STAND_STANDAARD, 'menu');
+});
+
+// ---- Dagopmerking als kolom (v3.44.0) --------------------------------------------
+
+test('Dagopmerking: vierde extra kolom, na P, Q en R, met het hele woord als kop', () => {
+  assert.deepEqual(EXTRA_KOLOMMEN.map(k => k.id), ['_dienst', '_bespr', '_interv', OPM_KOLOM]);
+  assert.equal(EXTRA_KOLOMMEN[3].header, 'Dagopmerking');
+});
+
+test('Dagopmerking: liveTekst leest de opmerking van de dag, normaliseer zet regels op één regel', () => {
+  assert.equal(liveTekst({ opmerking: 'Congres' }, OPM_KOLOM), 'Congres');
+  assert.equal(liveTekst({ opmerking: null }, OPM_KOLOM), '');
+  assert.equal(liveTekst({}, OPM_KOLOM), '');
+  assert.equal(normaliseer('  Let op:\n  afdeling dicht \r\n vanaf 12u ', OPM_KOLOM), 'Let op: afdeling dicht vanaf 12u');
+  assert.equal(normaliseer('e, m', OPM_KOLOM), 'e, m'); // geen codes: niets omzetten
+});
+
+test('Dagopmerking: concept zoals P/Q/R; alleen regeleindes anders = geen wijziging', () => {
+  const map = { '2027-01-04': { opmerking: 'regel een\nregel twee' } };
+  const r1 = conceptNaInvoer({}, map, '2027-01-04', OPM_KOLOM, 'Congres');
+  assert.deepEqual(r1.na, { nieuw: 'Congres', was: 'regel een\nregel twee' });
+  // Het invoervak toont "regel een regel twee"; Enter zonder iets te veranderen
+  // mag de opmerking niet in het concept zetten (en dus niet plat slaan).
+  const r2 = conceptNaInvoer({}, map, '2027-01-04', OPM_KOLOM, 'regel een regel twee');
+  assert.equal(r2.na, null);
+  const r3 = conceptNaInvoer({}, map, '2027-01-04', OPM_KOLOM, '');
+  assert.deepEqual(r3.na, { nieuw: '', was: 'regel een\nregel twee' });
+});
+
+test('Dagopmerking: dagMetConcept zet hem alleen als hij in het concept staat', () => {
+  const live = { datum: '2027-01-04', toewijzingen: { L: ['B'] }, opmerking: 'oud' };
+  const zonder = dagMetConcept('2027-01-04', live, [{ kolomId: 'L', nieuw: 'E' }]);
+  assert.ok(!('opmerking' in zonder)); // blijft bij wegschrijven staan zoals hij is
+  const met = dagMetConcept('2027-01-04', live, [{ kolomId: OPM_KOLOM, nieuw: 'nieuw' }]);
+  assert.equal(met.opmerking, 'nieuw');
+  assert.deepEqual(met.toewijzingen, { L: ['B'] });
+  const leeg = dagMetConcept('2027-01-04', live, [{ kolomId: OPM_KOLOM, nieuw: '' }]);
+  assert.equal(leeg.opmerking, null); // gewist
+});
+
+test('Dagopmerking: bouwPublicatie — telt niet als melding, intussen gewijzigd wordt gezien', () => {
+  const map = {
+    '2026-11-02': { datum: '2026-11-02', toewijzingen: {}, opmerking: 'A' },
+    '2026-11-03': { datum: '2026-11-03', toewijzingen: {}, opmerking: 'x\ny' },
+    '2026-11-04': { datum: '2026-11-04', toewijzingen: {} },
+  };
+  const concept = {
+    '2026-11-02|_opm': { nieuw: 'B', was: 'C' },   // intussen gewijzigd in de kalender (C → A)
+    '2026-11-03|_opm': { nieuw: 'x y', was: '' },  // staat er al zo (alleen regeleindes anders)
+    '2026-11-04|_opm': { nieuw: 'Nieuw', was: '' },
+  };
+  const p = bouwPublicatie(concept, map, '2026-10-30', '2026-11-29');
+  assert.deepEqual(p.cellen.map(c => c.datum), ['2026-11-02', '2026-11-04']);
+  assert.equal(p.nabij, 0);
+  assert.equal(p.intussen.length, 1);
+  assert.equal(p.intussen[0].rooster, 'A');
+  assert.equal(p.dagen.find(d => d.datum === '2026-11-04').opmerking, 'Nieuw');
+  assert.equal(Object.keys(p.opruimen).length, 3);
+});
+
+test('indelingMetConcept: de dagopmerking uit het concept is zichtbaar voor de controle', () => {
+  const map = { '2027-01-04': { datum: '2027-01-04', toewijzingen: {}, opmerking: 'oud', cel_opmerkingen: { L: 'c' } } };
+  const samen = indelingMetConcept({ '2027-01-04|_opm': { nieuw: 'nieuw', was: 'oud' } }, map);
+  assert.equal(samen['2027-01-04'].opmerking, 'nieuw');
+  assert.deepEqual(samen['2027-01-04'].cel_opmerkingen, { L: 'c' });
+  assert.equal(map['2027-01-04'].opmerking, 'oud');
+});
+
+test('leesKlembord: cel met regeleinde uit Excel blijft één cel, rijen schuiven niet op', () => {
+  // Excel: P | Q | R | S, waarbij S twee regels heeft.
+  const uitExcel = 'L\t\t\t"Congres\nhele dag"\r\nE\t\t\tgewoon\r\n';
+  assert.deepEqual(leesKlembord(uitExcel), [['L', '', '', 'Congres\nhele dag'], ['E', '', '', 'gewoon']]);
+  assert.deepEqual(leesKlembord('"zei ""ja"""\tB'), [['zei "ja"', 'B']]);
+  assert.deepEqual(leesKlembord('"half'), [['"half']]);        // geen afsluitend teken: gewone tekst
+  assert.deepEqual(leesKlembord(''), [['']]);
+  assert.deepEqual(leesKlembord('A\t'), [['A', '']]);
+  assert.deepEqual(leesKlembord('A\n\nB'), [['A'], [''], ['B']]);
+});
+
+test('maakKlembord: cel met tab, regeleinde of aanhalingsteken tussen aanhalingstekens; heen en terug gelijk', () => {
+  const rijen = [['B', 'Let op\nmiddag'], ['"citaat"', 'a\tb']];
+  const tekst = maakKlembord(rijen);
+  assert.equal(tekst, 'B\t"Let op\nmiddag"\n"""citaat"""\t"a\tb"');
+  assert.deepEqual(leesKlembord(tekst), rijen);
 });

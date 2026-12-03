@@ -269,13 +269,21 @@ async function _schrijfLeesstatus() {
 // tekstOverride wordt gebruikt door slaOpmerkingOp, omdat state.indelingMap op
 // dat moment nog de oude tekst kan bevatten (de snapshot is nog onderweg).
 export async function markeerOpmerkingGelezen(datum, tekstOverride) {
-  const tekst = typeof tekstOverride === 'string'
-    ? tekstOverride.trim()
-    : dagOpmerkingTekst(datum);
+  await markeerOpmerkingenGelezen([{ datum, tekst: tekstOverride }]);
+}
 
+// Meerdere datums in één keer (v3.44.0: na publiceren vanuit Indelen), met
+// één schrijfactie. lijst = [{ datum, tekst }]; tekst weglaten = de tekst die
+// nu in het rooster staat.
+export async function markeerOpmerkingenGelezen(lijst) {
   const nieuw = snoeiGelezen({ ...(state.opmerkingGelezen || {}) });
-  if (tekst) nieuw[datum] = tekst;
-  else delete nieuw[datum]; // opmerking verwijderd → leesstatus overbodig
+  (lijst || []).forEach(({ datum, tekst: tekstOverride }) => {
+    const tekst = typeof tekstOverride === 'string'
+      ? tekstOverride.trim()
+      : dagOpmerkingTekst(datum);
+    if (tekst) nieuw[datum] = tekst;
+    else delete nieuw[datum]; // opmerking verwijderd → leesstatus overbodig
+  });
 
   state.opmerkingGelezen = nieuw; // optimistisch: UI reageert direct, ook offline
   await _schrijfLeesstatus();

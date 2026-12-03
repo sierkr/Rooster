@@ -532,6 +532,14 @@ export function hoofdLetterCode(code) {
   return code.replace(/^\./, '').replace(/^[0-9]+/, '').replace(/^YY/, '').charAt(0).toUpperCase();
 }
 
+// v3.43.0: de inlognaam zoals iemand hem intypt. Het inlogscherm plakt
+// "@rooster.intern" er zelf achter (main.js doLogin); een ander adres
+// (zoals Gerwin@Rooster.nl) moet volledig worden ingetypt.
+export function inlogNaam(email) {
+  const e = String(email || '').trim();
+  return /@rooster\.intern$/i.test(e) ? e.replace(/@rooster\.intern$/i, '') : e;
+}
+
 // v3.42.0: letterkleur. Automatisch = zwart op een lichte achtergrond
 // (helderheid > 160), wit op een donkere. Een beheerder kan dat per functie
 // vastzetten met het vinkje "Letter zwart" (veld letter_zwart). Zonder dat

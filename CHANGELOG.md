@@ -1,3 +1,52 @@
+## v3.44.0 — Indelen: kolom Dagopmerking
+
+Aanleiding: de vraag hoe je een dagopmerking maakt vanuit het tabblad
+Indelen; dat kon alleen in de kalender van Overzicht (3 dec 2026). Besluit
+Sierk (JA BOUWEN, 3 dec 2026): een kolom waarin je de opmerking typt, die bij
+Publiceren op de juiste dag in Overzicht komt; de kolom zo breed dat het
+woord "Dagopmerking" helemaal te zien is.
+
+- **Kolom "Dagopmerking"** direct na P, Q en R — zoals kolom S in de Excel.
+  Typen, plakken, leegmaken en ongedaan maken zoals in P, Q en R: eerst
+  concept, met **Publiceren** naar het rooster (veld `opmerking` van de dag,
+  dezelfde als in de kalender). Staat hij niet in het concept, dan blijft de
+  opmerking bij publiceren onaangeroerd.
+- **Breedte:** de kop bepaalt de breedte; een langere opmerking loopt uit op
+  puntjes, de hele tekst staat in de muis-tekst. Tijdens het typen is het
+  vak breder (op een telefoon tot de vaste datumkolom).
+- **Meerdere regels:** in de cel op één regel. Openen en zonder wijzigen
+  afsluiten laat de opmerking met zijn regels staan; wijzigen in de cel zet
+  de regels met een spatie aan elkaar.
+- **Publiceren** noemt hoeveel dagopmerkingen er veranderen en hoeveel
+  radiologen als nieuw zien; een opmerking die intussen in de kalender is
+  gewijzigd staat bij "intussen gewijzigd". Wie publiceert, heeft zijn eigen
+  opmerkingen gelezen (`markeerOpmerkingenGelezen()` in `app/save.js`, één
+  schrijfactie). Radiologen zien ze als nieuw, zoals vanuit de kalender.
+- **Klembord:** een cel met een regeleinde, tab of aanhalingsteken wordt
+  gelezen en geschreven zoals Excel het doet (tussen aanhalingstekens). Tot
+  3.43.0 schoof een opmerking van twee regels uit Excel de rest van het
+  geplakte blok een rij op.
+- Niet veranderd: de kalender, de Excel-import en -export, de meldingen over
+  gewijzigde diensten, de databankregels.
+- Gemeten: 147 unit-tests; browserproef op de nagebootste databank
+  (`indelen-proef/proef-dagopmerking.js`, 47 punten: breedte, typen,
+  plakken uit Excel, publiceren, Overzicht als beheerder en als radioloog,
+  wissen, terugdraaien, telefoon); de bestaande Indelen-proef gelijk aan
+  3.43.0 op de nieuwe laatste kolom na. Niet gemeten: de echte databank, een
+  echte iPhone of Safari, plakken uit het echte Microsoft Excel.
+
+## v3.43.0 — Inlognaam zichtbaar in Beheer › Gebruikers
+
+Aanleiding: Gerwin was zijn wachtwoord kwijt; na de reset was zijn
+inlognaam nergens in de app af te lezen (21 nov 2026). Besluit Sierk
+(JA BOUWEN, 21 nov 2026).
+
+- Onder elke gebruiker staat "Inlognaam: …", precies zoals hij hem intypt.
+  Bij een @rooster.intern-adres alleen het deel vóór de @ (het inlogscherm
+  plakt de rest er zelf achter); bij een ander adres het hele adres.
+- `inlogNaam()` in `app/helpers.js`, met unit-test.
+- Niet veranderd: inloggen zelf, accounts, rechten.
+
 ## v3.42.0 — Vinkje "Letter zwart" per functie
 
 Aanleiding: rood is een twijfelgeval voor de letterkleur (Sierk en Gerwin,

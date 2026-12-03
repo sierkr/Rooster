@@ -33,11 +33,12 @@ import {
   bezettingOpDatum, isFeestdag, functieNaam, gangbareFuncties,
 } from '../helpers.js';
 import { openSheet, closeSheet } from '../sheets.js';
+import { markeerOpmerkingenGelezen } from '../save.js';
 import { valideerWeek } from '../validatie.js';
 import { meld, bevestig } from '../dialoog.js';
 import { jaarKolommen, functieEisen, hulpKolommen } from '../kolommen.js';
 import {
-  EXTRA_KOLOMMEN, isExtraKolom, celSleutel, liveTekst, zichtbareTekst,
+  EXTRA_KOLOMMEN, OPM_KOLOM, isExtraKolom, celSleutel, liveTekst, zichtbareTekst,
   conceptNaInvoer, indelingMetConcept, metIndelingMap, bouwPublicatie,
   leesKlembord, maakKlembord, splitsSleutel, tekstNaarCodes,
 } from '../concept.js';
@@ -534,7 +535,9 @@ function tekenTabel() {
       } else {
         klassen.push('ind-extra');
         if (c === nRad) klassen.push('ind-scheiding');
+        if (k.id === OPM_KOLOM) klassen.push('ind-opm');
       }
+      if (k.id === OPM_KOLOM && tekst) titels.push(tekst); // de hele opmerking
       if (concept) {
         klassen.push('ind-concept');
         titels.unshift(`Concept — in het rooster: ${concept.was || '(leeg)'}`);
@@ -542,7 +545,11 @@ function tekenTabel() {
       if (r >= sel.r1 && r <= sel.r2 && c >= sel.c1 && c <= sel.c2) klassen.push('ind-sel');
       if (r === ui.actief.r && c === ui.actief.c) klassen.push('ind-actief');
       const titel = titels.length ? ` title="${esc(titels.join('\n'))}"` : '';
-      return `<td class="${klassen.join(' ')}" data-r="${r}" data-c="${c}"${titel}>${esc(tekst)}${markers}</td>`;
+      // Dagopmerking: de tekst in een eigen vakje dat niet meetelt voor de
+      // breedte. Zo bepaalt de kop ("Dagopmerking") hoe breed de kolom is, en
+      // loopt een langere opmerking uit op puntjes.
+      const inhoud = k.id === OPM_KOLOM ? `<span class="ind-opm-tekst">${esc(tekst)}</span>` : esc(tekst);
+      return `<td class="${klassen.join(' ')}" data-r="${r}" data-c="${c}"${titel}>${inhoud}${markers}</td>`;
     }).join('');
 
     const h = hulpKolommen(datum, teksten, R.eisen);
@@ -693,14 +700,20 @@ function startBewerken(modus, beginTekst, opties = {}) {
   }
   ui.anker = { r, c };
   tekenSelectie();
-  const huidig = zichtbareTekst(ui.concept, state.indelingMap, ui.datums[r], ui.kolommen[c].id);
+  const kolId = ui.kolommen[c].id;
+  const opm = kolId === OPM_KOLOM;
+  // Een invoervakje kan geen regeleindes bevatten (de browser zou ze
+  // weghalen en de woorden aan elkaar plakken): daarom eerst een spatie.
+  const huidig = normaliseerVoorInvoer(zichtbareTekst(ui.concept, state.indelingMap, ui.datums[r], kolId), kolId);
   const input = document.createElement('input');
-  input.className = 'ind-invoer';
+  // Dagopmerking: een breder vak, links uitgelijnd, gewone letters — de kolom
+  // zelf is maar zo breed als het woord "Dagopmerking".
+  input.className = opm ? 'ind-invoer ind-invoer-opm' : 'ind-invoer';
   input.value = beginTekst !== undefined ? beginTekst : huidig;
   input.setAttribute('autocomplete', 'off');
   input.setAttribute('spellcheck', 'false');
   input.setAttribute('autocorrect', 'off');
-  input.setAttribute('autocapitalize', 'characters');
+  input.setAttribute('autocapitalize', opm ? 'sentences' : 'characters');
   input.setAttribute('enterkeyhint', 'next');
   td.appendChild(input);
   ui.bewerken = { r, c, modus, input, aanraken: !!opties.aanraken };
@@ -708,8 +721,31 @@ function startBewerken(modus, beginTekst, opties = {}) {
   if (opties.alles) input.select();
   else input.setSelectionRange(input.value.length, input.value.length);
   toonActief();
+  if (opm) toonInvoer(input);
   input.addEventListener('keydown', invoerToets);
   input.addEventListener('blur', () => { if (ui.bewerken && ui.bewerken.input === input) stopBewerken(true); });
+}
+
+function normaliseerVoorInvoer(tekst, kolomId) {
+  return kolomId === OPM_KOLOM ? String(tekst || '').replace(/\s*[\r\n]+\s*/g, ' ') : tekst;
+}
+
+// Het brede invoervak van de dagopmerking steekt rechts buiten de cel uit.
+// Op een smal scherm wordt het niet breder dan de ruimte naast de vaste
+// kolommen Dag en Datum; daarna schuift het vak (niet de pagina) zo dat het
+// helemaal te zien is, zonder onder die vaste kolommen te verdwijnen.
+function toonInvoer(input) {
+  const scroll = el('ind-scroll');
+  if (!scroll || !input) return;
+  const sr = scroll.getBoundingClientRect();
+  const vast = scroll.querySelector('tbody td.ind-vast2');
+  const vastRechts = vast ? vast.getBoundingClientRect().right : sr.left;
+  const ruimte = sr.left + scroll.clientWidth - vastRechts;
+  const cel = input.parentNode.getBoundingClientRect().width;
+  if (input.getBoundingClientRect().width > ruimte) input.style.width = Math.max(cel, ruimte) + 'px';
+  const ir = input.getBoundingClientRect();
+  const teVer = ir.right - (sr.left + scroll.clientWidth);
+  if (teVer > 0) scroll.scrollLeft += teVer;
 }
 
 function stopBewerken(opslaan) {
@@ -747,9 +783,17 @@ function werkCelBij(r, c) {
   if (!td || !kol) return;
   const datum = ui.datums[r];
   const tekst = zichtbareTekst(ui.concept, state.indelingMap, datum, kol.id);
-  const tekstKnoop = [...td.childNodes].find(n => n.nodeType === 3);
-  if (tekstKnoop) tekstKnoop.textContent = tekst;
-  else td.insertBefore(document.createTextNode(tekst), td.firstChild);
+  const opmVak = kol.id === OPM_KOLOM ? td.querySelector('.ind-opm-tekst') : null;
+  if (opmVak) {
+    opmVak.textContent = tekst;
+    const c = ui.concept[celSleutel(datum, kol.id)];
+    const t = [c ? `Concept — in het rooster: ${c.was || '(leeg)'}` : '', tekst].filter(Boolean).join('\n');
+    if (t) td.title = t; else td.removeAttribute('title');
+  } else {
+    const tekstKnoop = [...td.childNodes].find(n => n.nodeType === 3);
+    if (tekstKnoop) tekstKnoop.textContent = tekst;
+    else td.insertBefore(document.createTextNode(tekst), td.firstChild);
+  }
   [...td.classList].filter(k => /^f-/.test(k) || k === 'ind-leeg').forEach(k => td.classList.remove(k));
   if (!kol.extra) td.classList.add(tekst ? fclass(tekst.split(',')[0]) : 'ind-leeg');
   td.classList.toggle('ind-concept', !!ui.concept[celSleutel(datum, kol.id)]);
@@ -999,7 +1043,7 @@ function plakTekst(tekst) {
 
 function _isEnkel() { const s = _selectie(); return s.r1 === s.r2 && s.c1 === s.c2; }
 
-// Alleen de kolommen P, Q, R gekozen? Daar staan geen functiecodes in.
+// Alleen de kolommen P, Q, R en Dagopmerking gekozen? Daar staan geen functiecodes in.
 function _alleenExtra() {
   const s = _selectie();
   for (let c = s.c1; c <= s.c2; c++) if (!ui.kolommen[c]?.extra) return false;
@@ -1232,7 +1276,7 @@ function tekenBalk() {
 
 function openBlad() {
   const kol = ui.kolommen[ui.actief.c];
-  if (!kol || kol.extra) return false; // P, Q, R: zelf typen
+  if (!kol || kol.extra) return false; // P, Q, R, Dagopmerking: zelf typen
   ui.anker = { ...ui.actief };
   tekenSelectie();
   ui.bladKeuze = tekstNaarCodes(zichtbareTekst(ui.concept, state.indelingMap, ui.datums[ui.actief.r], kol.id)).slice(0, 2);
@@ -1390,6 +1434,14 @@ window.indPubliceer = async function() {
     delen.push(`⚠ ${pub.nabij} toewijzing${pub.nabij === 1 ? '' : 'en'} binnen ${NABIJ_DAGEN} dagen ` +
       `(${pub.nabijeDagen} dag${pub.nabijeDagen === 1 ? '' : 'en'}). Betrokken radiologen krijgen een melding.`);
   }
+  // v3.44.0: dagopmerkingen. Radiologen zien een nieuwe of gewijzigde
+  // opmerking (vanaf vandaag) als ongelezen, net als vanuit de kalender.
+  const opmCellen = pub.cellen.filter(c => c.kolomId === OPM_KOLOM);
+  const opmNieuw = opmCellen.filter(c => c.nieuw && c.datum >= vandaag).length;
+  if (opmCellen.length) {
+    delen.push(`${opmCellen.length} dagopmerking${opmCellen.length === 1 ? '' : 'en'} gewijzigd.` +
+      (opmNieuw ? ` Radiologen zien er ${opmNieuw} als nieuw (ongelezen).` : ''));
+  }
   if (pub.intussen.length) {
     const voorbeelden = pub.intussen.slice(0, 8).map(c =>
       `• ${_kortDatum(c.datum)} ${_kolomNaam(c.kolomId)}: was "${c.was || 'leeg'}", nu in het rooster "${c.rooster || 'leeg'}", concept "${c.nieuw || 'leeg'}"`
@@ -1431,6 +1483,12 @@ window.indPubliceer = async function() {
 
     await _ruimConceptOp(pub.opruimen);
     ui.ongedaan = [];
+
+    // Wat je zelf publiceert heb je gelezen — net als bij opslaan in de
+    // kalender. Anders krijgt de indeler zijn eigen opmerkingen als "nieuw".
+    if (opmCellen.length) {
+      await markeerOpmerkingenGelezen(opmCellen.map(c => ({ datum: c.datum, tekst: c.nieuw })));
+    }
 
     const bericht = [`${nCellen} cel${nCellen === 1 ? '' : 'len'} op ${pub.dagen.length} dag${pub.dagen.length === 1 ? '' : 'en'} gepubliceerd.`];
     if (wijzigingenGeschreven > 0) bericht.push(`${wijzigingenGeschreven} cel${wijzigingenGeschreven === 1 ? '' : 'len'} gemarkeerd als ongelezen voor betrokken radiologen.`);
