@@ -140,6 +140,13 @@
   .ind-opm-tekst { display: block; width: 0; min-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .ind-invoer.ind-invoer-opm { width: 18em; min-width: 100%; max-width: 75vw; text-align: left; font-weight: 400; padding: 0 4px; }
   .ind-cel.ind-concept { border-bottom: 3px solid #7f56d9; font-style: italic; }
+  /* v3.45.0 (D): opmerking bij een cel in het concept — paars driehoekje. */
+  .opm-marker.opm-marker-concept { border-color: #7f56d9 transparent transparent transparent; }
+  /* v3.45.0 (B): de regel boven het raster met de opmerking van de gekozen cel. */
+  .ind-celregel { display: flex; align-items: center; gap: 8px; font-size: 13px; padding: 4px 8px; margin: 0 0 6px; background: #f1efe8; border-radius: 8px; min-height: 34px; box-sizing: border-box; }
+  .ind-celregel-tekst { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .ind-celregel-concept { color: #7f56d9; font-style: italic; }
+  .ind-celregel .btn { padding: 4px 12px; font-size: 13px; flex: none; }
   .ind-cel.ind-concept.ind-leeg { background: #f3effc; }
   .ind-cel.ind-waarsch { box-shadow: inset 0 0 0 2px #ef9f27; }
   .ind-cel.ind-fout { box-shadow: inset 0 0 0 2px #c0392b; }
@@ -208,6 +215,7 @@
     .ind-invoer { background: #1a1a1a; color: #fff; }
     .ind-tabel th.ind-ind { background: #333; color: #aaa; }
     .ind-status { color: #aaa; }
+    .ind-celregel { background: rgba(255,255,255,0.06); color: #ddd; }
   }
 
   /* v3.39.0: online backup — lijst en meldingen in Beheer › Control › Backup */
@@ -366,6 +374,9 @@
   .opm-marker { position: absolute; top: 0; left: 0; width: 0; height: 0; border-style: solid; border-width: 7px 7px 0 0; border-color: #c0392b transparent transparent transparent; pointer-events: none; }
   /* Ongelezen wijziging: oranje driehoek rechtsboven (anders dan rode opm-marker linksboven) */
   .wijz-marker { position: absolute; top: 0; right: 0; width: 0; height: 0; border-style: solid; border-width: 0 8px 8px 0; border-color: transparent #ef9f27 transparent transparent; pointer-events: none; }
+  /* v3.45.0 (I): het oranje driehoekje staat er alleen zolang de wijziging niet
+     gezien is — net als een ongelezen opmerking dus groter en knipperend. */
+  .wijz-marker { border-width: 0 11px 11px 0; animation: opm-pulse 1.2s ease-in-out infinite; }
   .tab-badge-oranje { background: #ef9f27 !important; }
 
   /* v3.32.0 — ongelezen dag-opmerking: grotere, pulserende driehoek.
@@ -376,6 +387,7 @@
      vergroting — de markering blijft dus zichtbaar, maar staat stil. */
   @media (prefers-reduced-motion: reduce) {
     .opm-marker-nieuw { animation: none; }
+    .wijz-marker { animation: none; }
   }
 
   /* v3.32.0 — balk voor ongelezen dag-opmerkingen. Bewust blauw: dit is geen
@@ -555,6 +567,10 @@
     position: relative;
     z-index: 1;
   }
+  /* v3.45.0 (A): de regel hierboven zette ook het driehoekje van een
+     dagopmerking op 'relative', waardoor het op een feestdag rechts naast de
+     dag stond in plaats van linksboven. */
+  .feestdag-cel > .opm-marker { position: absolute; }
   /* Beheer > Stoel bezetting (v3.33.3) — rijen van de tabellen "Vaste
      radiologen" en "Waarnemers".
 

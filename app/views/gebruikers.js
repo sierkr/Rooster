@@ -19,7 +19,8 @@ import { esc,
 import { renderRegView } from './regels.js';
 import { STANDAARD_WACHTWOORD, inlogNaam } from '../helpers.js';
 import { openSheet, closeSheet } from '../sheets.js';
-import { IMPORT_SHEET, actImportFile, actImportSchrijven, actImportAnnuleren, actZetImportJaar } from '../import.js';
+import { IMPORT_SHEET, actImportFile, actImportSchrijven, actImportAnnuleren, actZetImportJaar, oudBestandTekst, stoelCode } from '../import.js';
+import { SOORT_NAAM } from '../importverschil.js';
 import { actExportJaar } from '../export.js';
 import { maakClientBackup, herstelClientBackup, maakOnlineBackup, laadOnlineBackups, zetOnlineBackupTerug } from '../backup-client.js';
 // v3.33.0: logboek-scherm (audit_log + export_log).
@@ -390,23 +391,44 @@ async function _tekenGebView(container) {
               Wil je het hele bestand? Annuleer, zet het filter op (alle jaren) en kies het bestand opnieuw.
             </div>
           ` : ''}
-          ${p.totaalGewijzigd > 0 ? `
+          ${(() => {
+            // v3.45.0 (K): is dit bestand ouder dan wat er in de app staat?
+            const t = oudBestandTekst(p);
+            if (!t) return '';
+            const let_op = t.startsWith('LET OP') || !p.uitApp || (p.naExport && p.naExport.fout);
+            return `<div style="background: ${let_op ? '#fff4e0' : '#eefaf2'}; color: ${let_op ? '#6b3a00' : '#1a4a2a'}; padding: 8px 10px; border-radius: 6px; font-size: 12px; margin-bottom: 8px;${let_op ? ' border-left: 3px solid #f0a020;' : ''}">${esc(t)}</div>`;
+          })()}
+          ${(p.totaalVerschillen || 0) > 0 ? `
             <div style="background: #eef4ff; color: #1a3a6b; padding: 8px 10px; border-radius: 6px; font-size: 12px; margin-bottom: 8px;">
-              📝 <b>${p.totaalGewijzigd} toewijzing${p.totaalGewijzigd === 1 ? '' : 'en'}</b> gewijzigd t.o.v. huidige Firestore-data
+              <b>${p.totaalVerschillen} verschil${p.totaalVerschillen === 1 ? '' : 'len'}</b> met wat er nu in de app staat:
+              ${Object.entries(p.perSoort || {}).filter(([, n]) => n > 0).map(([soort, n]) => `${n}× ${esc(SOORT_NAAM[soort] || soort)}`).join(', ')}
             </div>
           ` : `
             <div style="background: #eefaf2; color: #1a4a2a; padding: 8px 10px; border-radius: 6px; font-size: 12px; margin-bottom: 8px;">
-              ✓ Geen wijzigingen t.o.v. huidige Firestore-data
+              Geen verschillen met wat er nu in de app staat.
             </div>
           `}
           ${(p.verschillen && p.verschillen.length) ? `
             <details style="margin-bottom: 8px;">
-              <summary class="muted" style="cursor: pointer; font-size: 12px;">Toon verschillen (${p.totaalGewijzigd})</summary>
+              <summary class="muted" style="cursor: pointer; font-size: 12px;">Toon verschillen (${p.totaalVerschillen})</summary>
               <div style="font-size: 11px; max-height: 220px; overflow: auto; margin-top: 6px; border: 1px solid rgba(0,0,0,0.08); border-radius: 4px;">
-                ${p.verschillen.map(v => `<div style="padding: 3px 8px; border-bottom: 1px solid rgba(0,0,0,0.05);">${v.datum} · <b>${String(v.stoel).replace(/</g,'&lt;')}</b>: ${JSON.stringify(v.oud).replace(/</g,'&lt;')} → ${JSON.stringify(v.nieuw).replace(/</g,'&lt;')}</div>`).join('')}
-                ${p.totaalGewijzigd > p.verschillen.length ? `<div class="muted" style="padding: 3px 8px;">… en ${p.totaalGewijzigd - p.verschillen.length} meer</div>` : ''}
+                ${p.verschillen.map(v => {
+                  const wat = v.soort === 'code' ? stoelCode(v.stoel, v.datum)
+                    : v.soort === 'celopmerking' ? 'opmerking ' + stoelCode(v.stoel, v.datum)
+                    : (SOORT_NAAM[v.soort] || v.soort);
+                  const kort = (t) => t ? esc(String(t).replace(/\s*\n\s*/g, ' / ')) : '<i>leeg</i>';
+                  return `<div style="padding: 3px 8px; border-bottom: 1px solid rgba(0,0,0,0.05);">${v.datum} · <b>${esc(wat)}</b>: ${kort(v.oud)} wordt ${kort(v.nieuw)}</div>`;
+                }).join('')}
+                ${p.totaalVerschillen > p.verschillen.length ? `<div class="muted" style="padding: 3px 8px;">… en ${p.totaalVerschillen - p.verschillen.length} meer</div>` : ''}
               </div>
             </details>
+          ` : ''}
+          ${(p.opmMeld && p.opmMeld.aantal > 0) ? `
+            <div style="background: #fff4e0; color: #6b3a00; padding: 8px 10px; border-radius: 6px; font-size: 12px; margin-bottom: 8px; border-left: 3px solid #f0a020;">
+              <b>${p.opmMeld.aantal} opmerking${p.opmMeld.aantal === 1 ? '' : 'en'} bij een cel</b> ${p.opmMeld.aantal === 1 ? 'verandert' : 'veranderen'} binnen 30 dagen.
+              ${p.opmMeld.stoelen.length} ${p.opmMeld.stoelen.length === 1 ? 'radioloog' : 'radiologen'} ${p.opmMeld.stoelen.length === 1 ? 'krijgt' : 'krijgen'} daarvoor een melding.
+              Veel meer dan je verwacht? Annuleer: dan is de tekst van de notities in Excel misschien veranderd.
+            </div>
           ` : ''}
           ${p.nabijeCellen > 0 ? `
             <div style="background: #fff4e0; color: #6b3a00; padding: 8px 10px; border-radius: 6px; font-size: 12px; margin-bottom: 8px; border-left: 3px solid #f0a020;">

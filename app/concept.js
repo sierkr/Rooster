@@ -38,6 +38,15 @@ export const EXTRA_KOLOMMEN = [
 const EXTRA_IDS = new Set(EXTRA_KOLOMMEN.map(k => k.id));
 export function isExtraKolom(kolomId) { return EXTRA_IDS.has(kolomId); }
 
+// v3.45.0: de opmerking bij een cel (cel_opmerkingen.<stoel>) kan ook in het
+// concept. Dat is geen kolom in het raster maar een eigen sleutel per cel:
+// "<datum>|_celopm:<stoel>". Zo gaat hij via hetzelfde concept, dezelfde
+// Ongedaan-knop en hetzelfde Publiceren als een code.
+export const CELOPM_VOORVOEGSEL = '_celopm:';
+export function isCelOpmKolom(kolomId) { return String(kolomId || '').startsWith(CELOPM_VOORVOEGSEL); }
+export function celOpmKolom(stoelId) { return CELOPM_VOORVOEGSEL + stoelId; }
+export function stoelVanCelOpm(kolomId) { return isCelOpmKolom(kolomId) ? String(kolomId).slice(CELOPM_VOORVOEGSEL.length) : null; }
+
 export function celSleutel(datum, kolomId) { return `${datum}|${kolomId}`; }
 export function splitsSleutel(sleutel) {
   const i = String(sleutel).indexOf('|');
@@ -61,6 +70,8 @@ export function tekstNaarCodes(tekst) {
 // (Een invoervakje kan geen regeleindes bevatten; in de kalender wel.)
 export function normaliseer(tekst, kolomId) {
   if (kolomId === OPM_KOLOM) return String(tekst || '').replace(/\s*[\r\n]+\s*/g, ' ').trim();
+  // Een opmerking bij een cel mag meerdere regels hebben (zoals een notitie in Excel).
+  if (isCelOpmKolom(kolomId)) return String(tekst || '').replace(/\r\n?/g, '\n').trim();
   if (isExtraKolom(kolomId)) return String(tekst || '').trim();
   return tekstNaarCodes(tekst).join(',');
 }
@@ -72,6 +83,10 @@ export function liveTekst(dag, kolomId) {
   if (kolomId === '_bespr')  return dag.bespreking ? String(dag.bespreking) : '';
   if (kolomId === '_interv') return dag.interventie ? String(dag.interventie) : '';
   if (kolomId === OPM_KOLOM) return typeof dag.opmerking === 'string' ? dag.opmerking : '';
+  if (isCelOpmKolom(kolomId)) {
+    const t = dag.cel_opmerkingen?.[stoelVanCelOpm(kolomId)];
+    return typeof t === 'string' ? t : '';
+  }
   return codesNaarTekst(dag.toewijzingen?.[kolomId]);
 }
 
@@ -113,12 +128,21 @@ export function dagMetConcept(datum, liveDag, conceptCellen) {
   let bespreking  = liveTekst(liveDag, '_bespr');
   let interventie = liveTekst(liveDag, '_interv');
   let opmerking; // undefined = niet in het concept → niet aanraken
+  let celOpm;    // idem (v3.45.0): alleen als er een opmerking bij een cel in het concept staat
 
   (conceptCellen || []).forEach(({ kolomId, nieuw }) => {
     if (kolomId === '_dienst')      dienst = nieuw;
     else if (kolomId === '_bespr')  bespreking = nieuw;
     else if (kolomId === '_interv') interventie = nieuw;
     else if (kolomId === OPM_KOLOM) opmerking = nieuw;
+    else if (isCelOpmKolom(kolomId)) {
+      if (!celOpm) {
+        celOpm = {};
+        Object.entries(liveDag?.cel_opmerkingen || {}).forEach(([k, v]) => { if (v) celOpm[k] = v; });
+      }
+      const stoel = stoelVanCelOpm(kolomId);
+      if (nieuw) celOpm[stoel] = nieuw; else delete celOpm[stoel];
+    }
     else {
       const codes = tekstNaarCodes(nieuw);
       if (codes.length) toewijzingen[kolomId] = codes;
@@ -137,6 +161,9 @@ export function dagMetConcept(datum, liveDag, conceptCellen) {
     interventie: interventie || null,
   };
   if (opmerking !== undefined) uit.opmerking = opmerking || null;
+  // De hele map: het rooster van dit moment met de wijzigingen uit het concept
+  // erin. Opmerkingen bij andere cellen blijven dus zoals ze nu zijn.
+  if (celOpm !== undefined) uit.cel_opmerkingen = celOpm;
   return uit;
 }
 
@@ -205,7 +232,7 @@ export function bouwPublicatie(concept, indelingMap, vandaag, grens) {
       echt.push(c);
       cellen.push(cel);
       if (rooster !== c.was) intussen.push(cel);
-      if (!isExtraKolom(c.kolomId) && datum >= vandaag && datum <= grens) {
+      if (!isExtraKolom(c.kolomId) && !isCelOpmKolom(c.kolomId) && datum >= vandaag && datum <= grens) {
         nabij++;
         nabijeDagen.add(datum);
       }

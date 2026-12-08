@@ -6,11 +6,11 @@
 // gesynchroniseerd:
 //  - Open wens die nu matcht met de geïmporteerde code → status 'verwerkt'
 //  - Verwerkte wens die nu gebroken wordt door de import → status terug naar 'open'
-import { doc, collection, serverTimestamp } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore.js";
+import { doc, collection, serverTimestamp, query, where, orderBy, limit, getDocs, Timestamp } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore.js";
 import { writeBatch, updateDoc } from './schrijven.js';
 import { db } from './firebase-init.js';
 import { state, DAGEN_NL } from './state.js';
-import { isoWeekVan, vandaagIso, plusDagen, kolomNaarRadId, wensMatcht, hoofdLetterCode } from './helpers.js';
+import { isoWeekVan, vandaagIso, plusDagen, kolomNaarRadId, wensMatcht, hoofdLetterCode, bezetterLabelOpDatum } from './helpers.js';
 import { maakOnlineBackup } from './backup-client.js';
 // v3.32.8: eigen dialoogvensters i.p.v. native alert/confirm — die worden door
 // sommige browsers onderdrukt, waardoor de import geruisloos niets deed.
@@ -18,8 +18,12 @@ import { meld, bevestig } from './dialoog.js';
 // v3.33.0: elke import laat voortaan een spoor na in het logboek.
 import {
   legVast, tel, maakTerugdraaiPunt,
-  schrijfactieBezig, zetSchrijfactie, vergeetLaatstePunt,
+  schrijfactieBezig, zetSchrijfactie, vergeetLaatstePunt, laadExportLog,
 } from './logboek.js';
+// v3.45.0: verschillen, meldingen voor opmerkingen en het oude-bestand-signaal.
+import {
+  celOpmWijzigingen, opmMeldingen, alleVerschillen, leesExportTijd, naExport,
+} from './importverschil.js';
 
 // Horizon: wijzigingen binnen N dagen worden als "nabij" beschouwd
 export const NABIJ_DAGEN = 30;
@@ -176,6 +180,12 @@ export async function actImportFile(input, renderGebView) {
     const heeftWatermerk = wb.SheetNames.includes('_RoosterApp') ||
                            (wb.Workbook && Array.isArray(wb.Workbook.Names) &&
                             wb.Workbook.Names.some(d => d.Name === 'RoosterApp'));
+
+    // v3.45.0 (K): wanneer is dit bestand uit de app gekomen? Staat in het
+    // verborgen blad _RoosterApp, cel A3. Ontbreekt het, dan is het bestand
+    // niet (of niet herkenbaar) uit de app geëxporteerd.
+    const wmBlad = wb.Sheets['_RoosterApp'];
+    const exportTijd = wmBlad ? leesExportTijd(_celStr(wmBlad['A3'])) : null;
 
     let sheetNaam = null;
 
@@ -412,7 +422,6 @@ export async function actImportFile(input, renderGebView) {
     let totaalGewijzigd = 0;
     let nabijeCellen    = 0;
     const nabijeDatumsSet = new Set();
-    const verschillen = []; // diagnose: welke cellen wijken af (max 200)
     for (const dag of dagen) {
       const bestaand      = state.indelingMap[dag.datum];
       const nieuweTwz     = dag.toewijzingen || {};
@@ -424,15 +433,54 @@ export async function actImportFile(input, renderGebView) {
         const oudeCodes   = oudeTwz[radId]   || [];
         if (JSON.stringify(oudeCodes) !== JSON.stringify(nieuweCodes)) {
           totaalGewijzigd++;
-          if (verschillen.length < 200) {
-            verschillen.push({ datum: dag.datum, stoel: radId, oud: oudeCodes, nieuw: nieuweCodes });
-          }
           if (dag.datum >= vandaagPrev && dag.datum <= grensPrev) {
             nabijeCellen++;
             nabijeDatumsSet.add(dag.datum);
           }
         }
       }
+    }
+    // v3.45.0 (L): alle soorten verschillen — ook P, Q, R, de dagopmerking en
+    // de opmerkingen bij een cel — met een leesbare lijst (hoogstens 200).
+    const alle = alleVerschillen(dagen, state.indelingMap, 200);
+    const verschillen = alle.verschillen;
+    // v3.45.0 (J): hoeveel radiologen krijgen een melding voor een opmerking?
+    const opmMeld = opmMeldingen(dagen, state.indelingMap, vandaagPrev, grensPrev);
+
+    // v3.45.0 (K): is er in de app gewerkt sinds dit bestand gemaakt is?
+    // Mislukt het nagaan, dan zeggen we dat ("niet na te gaan"), nooit "niets".
+    let naExp;
+    try {
+      const logboek = await laadExportLog(200);
+      let wijz = [];
+      let wijzFout = false;
+      if (exportTijd) {
+        try {
+          const snap = await getDocs(query(
+            collection(db, 'wijzigingen'),
+            where('wanneer', '>', Timestamp.fromMillis(Date.parse(exportTijd))),
+            orderBy('wanneer', 'desc'),
+            limit(2000),
+          ));
+          wijz = snap.docs.map(d => {
+            const w = d.data();
+            const ms = w.wanneer?.toMillis ? w.wanneer.toMillis() : (w.wanneer?.seconds ? w.wanneer.seconds * 1000 : 0);
+            return { datum: w.datum, radioloog_id: w.radioloog_id, wanneerMs: ms };
+          });
+        } catch (e) {
+          console.warn('wijzigingen sinds export niet te lezen', e && e.message);
+          wijzFout = true;
+        }
+      }
+      naExp = naExport({
+        exportTijd, logboek, wijzigingen: wijz,
+        datums: new Set(dagen.map(d => d.datum)), cellen: alle.cellen,
+        bestandsnaam: file.name,
+      });
+      naExp.wijzFout = wijzFout;
+    } catch (e) {
+      console.warn('logboek niet te lezen', e && e.message);
+      naExp = { fout: true };
     }
 
     state.importPreview = {
@@ -457,6 +505,13 @@ export async function actImportFile(input, renderGebView) {
       waarschuwingen: waarschuwingen.slice(0, 25),
       waarschuwingenTotaal: waarschuwingen.length,
       totaalGewijzigd,
+      // v3.45.0 (L, J, K)
+      perSoort: alle.perSoort,
+      totaalVerschillen: alle.totaal,
+      opmMeld,
+      exportTijd,
+      uitApp: heeftWatermerk,
+      naExport: naExp,
       nabijeCellen,
       nabijeDagen: nabijeDatumsSet.size,
       nabijeDagsList: [...nabijeDatumsSet].sort(),
@@ -545,6 +600,54 @@ function _valideerDagenTegenRegels(dagen) {
   return conflicten;
 }
 
+// v3.45.0 (K): de waarschuwing voor een bestand dat ouder is dan wat er in de
+// app staat. Gebruikt in het voorbeeld (Beheer) én in het bevestigingsvenster.
+// Geeft '' als er niets te melden is.
+function _tijdNl(iso) {
+  const d = new Date(iso);
+  if (!Number.isFinite(d.getTime())) return iso || '';
+  return d.toLocaleString('nl-NL', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+}
+export function oudBestandTekst(p) {
+  const n = p?.naExport;
+  if (!n) return '';
+  if (n.fout) return 'Niet na te gaan of er in de app gewerkt is sinds dit bestand gemaakt is (het logboek was niet te lezen).';
+  if (!n.bekend) {
+    const laatste = n.laatste
+      ? ` Laatste ${n.laatste.soort === 'publicatie' ? 'publicatie' : n.laatste.soort === 'import' ? 'import' : 'terugdraaiing'} in de app: ${_tijdNl(n.laatste.wanneer)}${n.laatste.naam ? ' (' + n.laatste.naam + ')' : ''}.`
+      : '';
+    return 'Dit bestand komt niet uit de app, dus de app kan niet zien hoe oud het is. ' +
+      'Alles wat in de app is veranderd en niet in dit bestand staat, wordt teruggezet.' + laatste;
+  }
+  const delen = [];
+  if (n.publicaties) delen.push(`${n.publicaties} keer gepubliceerd vanuit Indelen`);
+  if (n.importsAnders) delen.push(`${n.importsAnders} keer een ander bestand geïmporteerd`);
+  if (n.terugdraaiingen) delen.push(`${n.terugdraaiingen} keer teruggedraaid`);
+  if (n.gewijzigdeCellen) delen.push(`${n.gewijzigdeCellen} cel${n.gewijzigdeCellen === 1 ? '' : 'len'} gewijzigd`);
+  const sinds = `Dit bestand is op ${_tijdNl(p.exportTijd)} uit de app gehaald.`;
+  if (!delen.length) {
+    return n.wijzFout
+      ? `${sinds} Sindsdien is er niet gepubliceerd of geïmporteerd; of er losse cellen zijn gewijzigd, was niet na te gaan.`
+      : `${sinds} Sindsdien is er in de app niets aan het rooster gewijzigd.`;
+  }
+  let tekst = `LET OP: ${sinds} Sindsdien is er in de app ${delen.join(', ')}. ` +
+    'Deze import zet dat terug waar dit bestand iets anders zegt.';
+  if (n.teruggezet && n.teruggezet.length) {
+    tekst += ` Zeker teruggezet: ${n.teruggezet.length} cel${n.teruggezet.length === 1 ? '' : 'len'}` +
+      ` (${n.teruggezet.slice(0, 5).map(k => { const [d, st] = k.split('|'); return `${d.slice(8, 10)}-${d.slice(5, 7)} ${stoelCode(st, d)}`; }).join(', ')}${n.teruggezet.length > 5 ? ', …' : ''}).`;
+  }
+  tekst += ' Twijfel je, maak dan eerst een nieuwe export.';
+  return tekst;
+}
+
+// Stoel-id → code zoals in het rooster op die datum (val terug op het id).
+export function stoelCode(stoelId, datum) {
+  try {
+    const l = bezetterLabelOpDatum(stoelId, datum);
+    return (l && l.code) || stoelId;
+  } catch (e) { return stoelId; }
+}
+
 export async function actImportSchrijven(renderGebView) {
   const p = state.importPreview;
   if (!p || !p.dagen.length) return;
@@ -602,13 +705,24 @@ export async function actImportSchrijven(renderGebView) {
     ? `\n\n⛔ ${p.regelBlokkadesTotaal} BLOKKEREND regelconflict${p.regelBlokkadesTotaal === 1 ? '' : 'en'} in dit bestand (zie de rode lijst in de preview). Importeren negeert deze regels.`
     : '';
 
+  // v3.45.0 (J): meldingen voor opmerkingen bij een cel — opnieuw geteld,
+  // want het rooster kan sinds het inlezen veranderd zijn.
+  const opmMeld = opmMeldingen(p.dagen, state.indelingMap, vandaag, grens);
+  const opmWaarschuwing = opmMeld.aantal > 0
+    ? `\n\n${opmMeld.aantal} opmerking${opmMeld.aantal === 1 ? '' : 'en'} bij een cel ${opmMeld.aantal === 1 ? 'verandert' : 'veranderen'} binnen ${NABIJ_DAGEN} dagen. ` +
+      `${opmMeld.stoelen.length} ${opmMeld.stoelen.length === 1 ? 'radioloog' : 'radiologen'} ${opmMeld.stoelen.length === 1 ? 'krijgt' : 'krijgen'} daarvoor een melding. ` +
+      `Is dat veel meer dan je verwacht, annuleer dan: dan is de tekst van de notities in Excel misschien veranderd.`
+    : '';
+  const oudBestand = oudBestandTekst(p);
   const ok = await bevestig(
     'Import bevestigen',
     `OVERSCHRIJVEN — ${jaarDeel} worden in Firestore vervangen door wat in '${p.bestandnaam}' staat.\n\n` +
+    (oudBestand ? oudBestand + '\n\n' : '') +
     `Je vervangt:\n${jaarRegels}\n\n` +
     `${p.dagen.length} dagen, ${p.celOpmsAantal} cel-opmerkingen, ${p.dagOpmsAantal} dag-opmerkingen.\n\n` +
     `Wens-statussen worden automatisch bijgewerkt.` +
     nabijWaarschuwing +
+    opmWaarschuwing +
     blokkadeWaarschuwing +
     `\n\nBestaande data in Firestore wordt vervangen. Doorgaan?`,
     'Importeer', 'Annuleren'
@@ -815,6 +929,21 @@ export async function schrijfDagenWeg(dagen, { soort = 'import', bestandsnaam = 
         radioloog_id: radId,
         van: oudeCodes,
         naar: nieuweCodes,
+        wanneer: serverTimestamp(),
+        gezien: false,
+      });
+    }
+    // v3.45.0 (F): een nieuwe, gewijzigde of weggehaalde opmerking bij een cel
+    // is ook een melding voor die radioloog (veld 'cel_opmerking', tekst).
+    for (const w of celOpmWijzigingen(dag, bestaand)) {
+      wijzWrites.push({
+        uid: state.user?.uid || 'import',
+        email: state.profiel?.email || 'import',
+        datum: dag.datum,
+        radioloog_id: w.radId,
+        veld: 'cel_opmerking',
+        van: w.van || null,
+        naar: w.naar || null,
         wanneer: serverTimestamp(),
         gezien: false,
       });

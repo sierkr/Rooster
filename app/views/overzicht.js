@@ -84,15 +84,19 @@ export function renderBehView() {
 
   // Ongelezen wijzigingen-index: datum|radId → meest recente wijziging-doc
   // Alleen zichtbaar voor de eigen radioloog (niet voor beheerders).
+  // v3.45.0: een gewijzigde opmerking (veld 'cel_opmerking') staat apart:
+  // die laat het rode driehoekje knipperen, een gewijzigde code het oranje.
   const wijzigingenIndex = {};
+  const opmWijzIndex = {};
   if (!magWijzigen() && eigenRadId) {
     (state.wijzigingen || []).forEach(w => {
       if (!datums.includes(w.datum)) return;
       const k = `${w.datum}|${w.radioloog_id}`;
+      const index = w.veld === 'cel_opmerking' ? opmWijzIndex : wijzigingenIndex;
       // Bewaar de meest recente (hoogste wanneer)
-      const bestaand = wijzigingenIndex[k];
+      const bestaand = index[k];
       if (!bestaand || (w.wanneer?.seconds || 0) > (bestaand.wanneer?.seconds || 0)) {
-        wijzigingenIndex[k] = w;
+        index[k] = w;
       }
     });
   }
@@ -219,9 +223,10 @@ export function renderBehView() {
               // Bij duo: gebruik kleur van eerste code als hoofdkleur
               const cls = code1 ? fclass(code1) : 'grid-cell-empty';
               const celOpm = state.indelingMap[datum]?.cel_opmerkingen?.[k.id];
+              const opmWijz = opmWijzIndex[`${datum}|${k.id}`];
               let onclick, readonly;
               if (alleenOpmerkingen || alleenLezen) {
-                if (celOpm) {
+                if (celOpm || opmWijz) {
                   onclick = `onclick="window.toonCelDetail('${datum}', '${k.id}')"`;
                   readonly = '';
                 } else {
@@ -238,13 +243,19 @@ export function renderBehView() {
               const wens = wensenIndex[`${datum}|${k.id}`];
               const wensTitels = { open: 'Wens: nog niet behandeld', verwerkt: 'Wens: goedgekeurd', afgewezen: 'Wens: afgewezen' };
               const wensMarker = wens ? `<span class="wens-marker wens-marker-${wens}" title="${wensTitels[wens] || wens}"></span>` : '';
-              const opmMarker = celOpm ? `<span class="opm-marker" title="${(celOpm+'').replace(/"/g,'&quot;')}"></span>` : '';
-              // Ongelezen wijziging-marker (oranje driehoek linksboven, alleen eigen cel)
+              // v3.45.0 (G): nieuwe, gewijzigde of weggehaalde opmerking op je
+              // eigen cel → het rode driehoekje wordt groter en knippert (ook
+              // als de opmerking weg is, tot je op Gezien tikt).
+              const opmMarker = opmWijz
+                ? `<span class="opm-marker opm-marker-nieuw" title="Opmerking gewijzigd — tik voor details"></span>`
+                : (celOpm ? `<span class="opm-marker" title="${(celOpm+'').replace(/"/g,'&quot;')}"></span>` : '');
+              // Ongelezen wijziging van de code (oranje driehoek rechtsboven,
+              // alleen eigen cel; knippert sinds v3.45.0)
               const wijz = wijzigingenIndex[`${datum}|${k.id}`];
               const wijzMarker = wijz ? `<span class="wijz-marker" title="Je rooster is gewijzigd — klik voor details"></span>` : '';
               // Gewijzigde eigen cel is altijd klikbaar, ook voor readonly-gebruikers
               let effectiefOnclick = onclick;
-              if (wijz && (alleenOpmerkingen || alleenLezen)) {
+              if ((wijz || opmWijz) && (alleenOpmerkingen || alleenLezen)) {
                 effectiefOnclick = `onclick="window.toonCelDetail('${datum}', '${k.id}')"`;
               }
               // Duo-weergave: codes met ' / ' tussen, bv. "B / M".
@@ -447,28 +458,49 @@ window.toonCelDetail = function(datum, radId) {
     : `<div class="muted" style="font-style: italic;">Geen opmerking</div>`;
 
   // Ongelezen wijziging voor deze cel?
+  // v3.45.0: code en opmerking apart. Van de code de nieuwste wijziging (zoals
+  // altijd); van de opmerking wat er stond vóór de eerste ongelezen wijziging,
+  // naast wat er nu staat — zo zie je in één keer wat er veranderd is.
   const eigenRadId = state.profiel?.radioloog_id;
   const ongelezen = (state.wijzigingen || [])
     .filter(w => w.datum === datum && w.radioloog_id === radId)
     .sort((a, b) => (b.wanneer?.seconds || 0) - (a.wanneer?.seconds || 0));
-  const recentste = ongelezen[0];
+  const codeOngelezen = ongelezen.filter(w => w.veld !== 'cel_opmerking');
+  const opmOngelezen = ongelezen.filter(w => w.veld === 'cel_opmerking');
+  const recentste = codeOngelezen[0];
+  const wanneerVan = (w) => w?.wanneer?.toDate
+    ? w.wanneer.toDate().toLocaleDateString('nl-NL', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })
+    : 'onbekend tijdstip';
+  const alsCodes = (v) => Array.isArray(v) ? v.filter(Boolean).join(', ') : (v ? String(v) : '');
 
   let wijzHtml = '';
   if (recentste) {
-    const vanStr = recentste.van?.length ? recentste.van.join(', ') : '(leeg)';
-    const naarStr = recentste.naar?.length ? recentste.naar.join(', ') : '(leeg)';
-    const wanneerStr = recentste.wanneer?.toDate
-      ? recentste.wanneer.toDate().toLocaleDateString('nl-NL', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })
-      : 'onbekend tijdstip';
+    const vanStr = alsCodes(recentste.van) || '(leeg)';
+    const naarStr = alsCodes(recentste.naar) || '(leeg)';
     wijzHtml = `
       <div style="background: #faeeda; border-left: 3px solid #ef9f27; border-radius: 6px; padding: 10px 12px; margin-bottom: 14px;">
         <div style="font-weight: 600; font-size: 13px; margin-bottom: 4px;">⚠ Je rooster is gewijzigd</div>
-        <div style="font-size: 13px;">Was: <b>${vanStr}</b> &rarr; Nu: <b>${naarStr}</b></div>
-        <div style="font-size: 11px; color: #5f5e5a; margin-top: 3px;">Gewijzigd op ${wanneerStr}</div>
+        <div style="font-size: 13px;">Was: <b>${esc(vanStr)}</b> &rarr; Nu: <b>${esc(naarStr)}</b></div>
+        <div style="font-size: 11px; color: #5f5e5a; margin-top: 3px;">Gewijzigd op ${wanneerVan(recentste)}</div>
+      </div>`;
+  }
+  if (opmOngelezen.length) {
+    const oudste = opmOngelezen[opmOngelezen.length - 1];
+    const was = typeof oudste.van === 'string' ? oudste.van.trim() : '';
+    const nu = String(celOpm || '').trim();
+    const kop = !was && nu ? 'Nieuwe opmerking' : (was && !nu ? 'Opmerking weggehaald' : 'Opmerking gewijzigd');
+    wijzHtml += `
+      <div style="background: #fbe9e7; border-left: 3px solid #c0392b; border-radius: 6px; padding: 10px 12px; margin-bottom: 14px;">
+        <div style="font-weight: 600; font-size: 13px; margin-bottom: 6px;">${kop}</div>
+        <div style="font-size: 11px; color: #5f5e5a;">Was</div>
+        <div style="font-size: 13px; white-space: pre-wrap; margin-bottom: 6px;${was ? ' text-decoration: line-through; color: #5f5e5a;' : ''}">${was ? esc(was) : '(geen)'}</div>
+        <div style="font-size: 11px; color: #5f5e5a;">Nu</div>
+        <div style="font-size: 13px; font-weight: 600; white-space: pre-wrap;">${nu ? esc(nu) : '(geen)'}</div>
+        <div style="font-size: 11px; color: #5f5e5a; margin-top: 6px;">Gewijzigd op ${wanneerVan(opmOngelezen[0])}</div>
       </div>`;
   }
 
-  const gezienKnop = recentste
+  const gezienKnop = ongelezen.length
     ? `<button class="btn btn-primary" style="flex: 1;" onclick="window.markeerWijzigingenGezien('${datum}', '${radId}')">Gezien ✓</button>`
     : '';
 

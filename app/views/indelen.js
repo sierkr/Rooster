@@ -35,13 +35,15 @@ import {
 import { openSheet, closeSheet } from '../sheets.js';
 import { markeerOpmerkingenGelezen } from '../save.js';
 import { valideerWeek } from '../validatie.js';
-import { meld, bevestig } from '../dialoog.js';
+import { meld, bevestig, vraagOpmerking } from '../dialoog.js';
 import { jaarKolommen, functieEisen, hulpKolommen } from '../kolommen.js';
 import {
   EXTRA_KOLOMMEN, OPM_KOLOM, isExtraKolom, celSleutel, liveTekst, zichtbareTekst,
   conceptNaInvoer, indelingMetConcept, metIndelingMap, bouwPublicatie,
   leesKlembord, maakKlembord, splitsSleutel, tekstNaarCodes,
+  isCelOpmKolom, celOpmKolom, stoelVanCelOpm,
 } from '../concept.js';
+import { opmMeldingen } from '../importverschil.js';
 import {
   schrijfDagenWeg, valideerDagenTegenRegels, NABIJ_DAGEN,
 } from '../import.js';
@@ -236,16 +238,26 @@ window.addEventListener('pagehide', () => { if (Object.keys(ui.wachtrij).length)
 // Verwerkt een lijst invoer [{ r, c, tekst }] in het concept.
 // Geeft het aantal cellen terug dat echt veranderde.
 function pasToe(lijst) {
+  const sleutels = [];
+  lijst.forEach(({ r, c, tekst }) => {
+    const datum = ui.datums[r];
+    const kol = ui.kolommen[c];
+    if (datum && kol) sleutels.push({ datum, kolomId: kol.id, tekst });
+  });
+  return pasToeSleutels(sleutels);
+}
+
+// Zelfde, maar met datum en kolom-id; ook voor de opmerking bij een cel
+// (v3.45.0), die geen kolom in het raster heeft.
+function pasToeSleutels(lijst) {
   if (!magSchrijven()) {
     try { controleerVerbinding(); } catch (e) { /* venster staat al open */ }
     return 0;
   }
   const actie = [];
-  lijst.forEach(({ r, c, tekst }) => {
-    const datum = ui.datums[r];
-    const kol = ui.kolommen[c];
-    if (!datum || !kol) return;
-    const { sleutel, voor, na } = conceptNaInvoer(ui.concept, state.indelingMap, datum, kol.id, tekst);
+  lijst.forEach(({ datum, kolomId, tekst }) => {
+    if (!datum || !kolomId) return;
+    const { sleutel, voor, na } = conceptNaInvoer(ui.concept, state.indelingMap, datum, kolomId, tekst);
     if (JSON.stringify(voor) === JSON.stringify(na)) return;
     actie.push({ sleutel, voor, na });
     if (na) ui.concept[sleutel] = na; else delete ui.concept[sleutel];
@@ -276,7 +288,8 @@ function maakOngedaan() {
   // wat er terugging.
   const { datum, kolomId } = splitsSleutel(actie[0].sleutel);
   const r = ui.datums.indexOf(datum);
-  const c = ui.kolommen.findIndex(k => k.id === kolomId);
+  const kolId = stoelVanCelOpm(kolomId) || kolomId;
+  const c = ui.kolommen.findIndex(k => k.id === kolId);
   if (r >= 0 && c >= 0) { ui.actief = { r, c }; ui.anker = { r, c }; }
   _planOpslaan();
   planTekenen();
@@ -322,6 +335,7 @@ export function renderIndView() {
   if (ui.bewerken) { ui.uitgesteld = true; return; }
   tekenBalk();
   tekenTabel();
+  tekenCelregel();
   tekenStatus();
   tekenTerugdraaiBlok();
   tekenDubbel();
@@ -373,6 +387,7 @@ function kaderHtml(jaar) {
       <span class="ind-leg"><span class="ind-vak" style="position:static;">V</span> vakantieplanning</span>
     </div>
     <div id="ind-codebalk"></div>
+    <div id="ind-celregel" class="ind-celregel"></div>
     <div id="ind-scroll" class="ind-scroll"></div>
     <textarea id="ind-vang" class="ind-vang" aria-label="Indeelraster: typ een code" autocomplete="off" spellcheck="false"></textarea>
     <div id="ind-terug"></div>
@@ -530,8 +545,15 @@ function tekenTabel() {
         }
         const vak = vakCode(live?.vakantie_v?.[k.id]);
         if (vak) { markers += `<span class="ind-vak">${esc(vak)}</span>`; titels.push(`Vakantieplanning: ${vak}`); }
+        // v3.45.0 (D): staat de opmerking in het concept, dan is het
+        // driehoekje paars (ook als hij weggehaald wordt).
+        const opmConcept = ui.concept[celSleutel(datum, celOpmKolom(k.id))];
         const opm = live?.cel_opmerkingen?.[k.id];
-        if (opm) { markers += '<span class="opm-marker"></span>'; titels.push(`Opmerking: ${opm}`); }
+        if (opmConcept) {
+          markers += '<span class="opm-marker opm-marker-concept"></span>';
+          titels.push(opmConcept.nieuw ? `Opmerking (concept): ${opmConcept.nieuw}` : 'Opmerking weggehaald (concept)');
+          if (opmConcept.was) titels.push(`Opmerking in het rooster: ${opmConcept.was}`);
+        } else if (opm) { markers += '<span class="opm-marker"></span>'; titels.push(`Opmerking: ${opm}`); }
       } else {
         klassen.push('ind-extra');
         if (c === nRad) klassen.push('ind-scheiding');
@@ -640,7 +662,65 @@ function tekenSelectie() {
   }
   const a = ui.td[ui.actief.r]?.[ui.actief.c];
   if (a) { a.classList.add('ind-actief'); _vorigeSelectie.push(a); }
+  tekenCelregel();
 }
+
+// ---- De regel boven het raster (v3.45.0, B) ---------------------------------------
+// Toont de opmerking bij de gekozen cel, ook op een telefoon (daar werkt "met
+// de muis erboven" niet), met de knop om hem te wijzigen. Staat er altijd,
+// zodat het raster niet verspringt.
+function _celNaam(kol, datum) {
+  const bez = bezettingOpDatum(kol.id, datum);
+  return (bez && bez.code) || kol.header;
+}
+
+function tekenCelregel() {
+  const vak = el('ind-celregel');
+  if (!vak) return;
+  const kol = ui.kolommen[ui.actief.c];
+  const datum = ui.datums[ui.actief.r];
+  let html;
+  if (!ui.gekozen || !kol || !datum) {
+    html = '<span class="muted ind-celregel-tekst">Kies een cel van een radioloog om de opmerking te zien of te wijzigen.</span>';
+  } else if (!_isEnkel()) {
+    html = '<span class="muted ind-celregel-tekst">Kies één cel om de opmerking te zien of te wijzigen.</span>';
+  } else if (kol.extra) {
+    html = `<span class="muted ind-celregel-tekst">${esc(kol.header)}, ${_dagLabel(datum)}: in deze kolom typ je in de cel zelf.</span>`;
+  } else {
+    const kolomId = celOpmKolom(kol.id);
+    const c = ui.concept[celSleutel(datum, kolomId)];
+    const tekst = c ? c.nieuw : liveTekst(state.indelingMap[datum], kolomId);
+    const inhoud = tekst ? esc(tekst.replace(/\s*\n\s*/g, ' ')) : '<span class="muted">geen</span>';
+    const conceptTekst = c ? ` <span class="ind-celregel-concept">(concept${c.nieuw ? '' : ', weggehaald'})</span>` : '';
+    html = `<span class="ind-celregel-tekst"><b>${esc(_celNaam(kol, datum))}</b> ${_dagLabel(datum)} &nbsp;<span class="muted">Opmerking:</span> ${inhoud}${conceptTekst}</span>` +
+      `<button type="button" class="btn" onclick="window.indCelOpm()">${tekst ? 'Wijzig' : 'Opmerking erbij'}</button>`;
+  }
+  if (vak.dataset.html !== html) { vak.innerHTML = html; vak.dataset.html = html; }
+}
+
+// C: het venster met de hele opmerking. Opslaan zet hem in het concept.
+window.indCelOpm = async function() {
+  if (ui.bewerken) stopBewerken(true);
+  ui.menuOpen = false;
+  tekenMenu();
+  const kol = ui.kolommen[ui.actief.c];
+  const datum = ui.datums[ui.actief.r];
+  if (!kol || kol.extra || !datum) return;
+  if (!magSchrijven()) { try { controleerVerbinding(); } catch (e) { /* venster staat al open */ } return; }
+  const kolomId = celOpmKolom(kol.id);
+  const huidig = zichtbareTekst(ui.concept, state.indelingMap, datum, kolomId);
+  const uit = await vraagOpmerking(
+    `Opmerking bij ${_celNaam(kol, datum)}, ${_dagLabel(datum)}`,
+    'Gaat eerst in het concept. Publiceren zet hem in het rooster.',
+    huidig,
+  );
+  if (!uit) { vangFocus(); return; }
+  const tekst = uit.actie === 'leeg' ? '' : uit.tekst;
+  // Een handeling die niets doet, zegt dat.
+  if (!pasToeSleutels([{ datum, kolomId, tekst }])) toonMelding('Niets veranderd: de opmerking was al zo.');
+  tekenCelregel();
+  vangFocus();
+};
 
 // Schuift het vak zó dat de actieve cel zichtbaar is — en alleen het vak, niet
 // de hele pagina. De vaste kop en de vaste datumkolommen mogen de cel niet
@@ -1395,8 +1475,10 @@ window.indConceptWeggooien = async function() {
 };
 
 function _kolomNaam(kolomId) {
-  const k = ui.kolommen.find(x => x.id === kolomId);
-  return k ? k.header : kolomId;
+  const stoel = stoelVanCelOpm(kolomId);
+  const k = ui.kolommen.find(x => x.id === (stoel || kolomId));
+  const naam = k ? k.header : (stoel || kolomId);
+  return stoel ? `opmerking ${naam}` : naam;
 }
 function _kortDatum(datum) { return `${datum.slice(8, 10)}-${datum.slice(5, 7)}`; }
 
@@ -1441,6 +1523,17 @@ window.indPubliceer = async function() {
   if (opmCellen.length) {
     delen.push(`${opmCellen.length} dagopmerking${opmCellen.length === 1 ? '' : 'en'} gewijzigd.` +
       (opmNieuw ? ` Radiologen zien er ${opmNieuw} als nieuw (ongelezen).` : ''));
+  }
+  // v3.45.0 (E): opmerkingen bij een cel, en wie daarvoor een melding krijgt.
+  const celOpmCellen = pub.cellen.filter(c => isCelOpmKolom(c.kolomId));
+  if (celOpmCellen.length) {
+    const opmMeld = opmMeldingen(pub.dagen, state.indelingMap, vandaag, grens);
+    const namen = opmMeld.stoelen.map(st => { const k = ui.kolommen.find(x => x.id === st); return k ? k.header : st; });
+    const voorbeelden = celOpmCellen.slice(0, 3).map(c => `${_kolomNaam(c.kolomId).replace(/^opmerking /, '')} ${_kortDatum(c.datum)}`).join(', ');
+    delen.push(`${celOpmCellen.length} opmerking${celOpmCellen.length === 1 ? '' : 'en'} bij een cel gewijzigd (${voorbeelden}${celOpmCellen.length > 3 ? ', …' : ''}). ` +
+      (opmMeld.aantal
+        ? `Binnen ${NABIJ_DAGEN} dagen; ${namen.join(', ')} ${namen.length === 1 ? 'krijgt' : 'krijgen'} een melding.`
+        : `Niet binnen ${NABIJ_DAGEN} dagen, dus geen melding.`));
   }
   if (pub.intussen.length) {
     const voorbeelden = pub.intussen.slice(0, 8).map(c =>

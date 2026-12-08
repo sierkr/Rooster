@@ -1,3 +1,65 @@
+## v3.45.0 — Opmerking bij een cel in Indelen, meldingen, oud Excel-bestand
+
+Aanleiding: in week 52 stonden driehoekjes met "Fransen: clinix" (Excel-
+notities van de indeler; Excel zet de schrijversnaam er zelf voor) die in
+Indelen niet te lezen of te wijzigen waren, en op 25 en 26 december stond
+het driehoekje van de dagopmerking rechts (8 dec 2026). Besluit Sierk
+(JA BOUWEN, 8 dec 2026), plan A t/m L.
+
+- **A. Overzicht, feestdag:** het driehoekje van een dagopmerking staat weer
+  linksboven. De regel `.feestdag-cel > *` (feesthoedje) zette het op
+  `position: relative`; `.feestdag-cel > .opm-marker` zet het terug.
+- **B. Indelen, regel boven het raster:** kies één cel van een radioloog en
+  de opmerking staat erin (ook op een telefoon, waar "muis erboven" niet
+  werkt), met de knop **Wijzig** of **Opmerking erbij**. Bij een blok, een
+  extra kolom of nog niets gekozen: een korte uitleg. Vaste hoogte, dus het
+  raster verspringt niet.
+- **C. Venster** (`vraagOpmerking()` in `app/dialoog.js`): de hele opmerking
+  in een tekstvak van meerdere regels; Enter is daar een nieuwe regel (geldt
+  voor elk tekstvak in een venster); Opslaan, Leegmaken, Annuleren. Ongewijzigd
+  opslaan zegt "Niets veranderd".
+- **D. Concept:** de opmerking gaat als sleutel `<datum>|_celopm:<stoel>` in
+  het concept (`app/concept.js`), met dezelfde Ongedaan, Concept weggooien
+  en Publiceren als een code. Paars driehoekje zolang hij in het concept
+  staat. `dagMetConcept` zet `cel_opmerkingen` (de hele map: rooster van nu
+  met de wijziging erin) alleen als er een opmerking in het concept staat.
+- **E. Publiceren** noemt hoeveel opmerkingen bij een cel veranderen en wie
+  daarvoor een melding krijgt.
+- **F. Melding voor de radioloog** bij een nieuwe, gewijzigde of weggehaalde
+  opmerking bij zijn cel, binnen 30 dagen: in Overzicht (`app/save.js`, tot
+  3.44.0 altijd `gezien: true`), bij Publiceren en bij een import
+  (`schrijfDagenWeg`). Record in `wijzigingen` met `veld: 'cel_opmerking'`
+  en tekst als van/naar (de databankregels stonden dat al toe).
+- **G/H. Wat de radioloog ziet:** op zijn eigen cel wordt het rode driehoekje
+  groter en knippert het (ook als de opmerking weg is) tot hij op Gezien
+  tikt; het paneel toont "Nieuwe opmerking", "Opmerking gewijzigd" of
+  "Opmerking weggehaald" met Was en Nu. De oranje teller telt mee. Collega's
+  zien het stilstaande driehoekje.
+- **I.** Het oranje driehoekje (gewijzigde code) is groter en knippert ook.
+  "Beperk beweging" aan: niets knippert, alleen groter.
+- **J. Import:** voorbeeld en bevestiging zeggen hoeveel opmerkingen binnen
+  30 dagen veranderen en hoeveel radiologen een melding krijgen, met het
+  advies te annuleren als dat veel meer is dan verwacht.
+- **K. Import, oud bestand:** de exporttijd uit het verborgen blad
+  `_RoosterApp` (A3) wordt vergeleken met het logboek (publicaties, andere
+  imports, terugdraaiingen) en met `wijzigingen`; voorbeeld en bevestiging
+  waarschuwen met aantallen en de cellen die zeker teruggezet worden. Bij een
+  bestand zonder watermerk: "de app kan niet zien hoe oud het is", met de
+  laatste activiteit. Niet te lezen: "niet na te gaan", nooit "niets".
+- **L. Import, alle verschillen:** codes, P, Q, R, dagopmerking en
+  opmerkingen bij een cel, met codes in plaats van stoel-id's in de lijst.
+  Rekenwerk in het nieuwe `app/importverschil.js` (in de service worker).
+- Niet veranderd: de import blijft "Excel = waarheid"; de export; de
+  dagopmerking; de databankregels; de Cloud Functions.
+- Gemeten: 162 unit-tests (15 nieuw, `tests/unit/celopmerking.test.mjs`);
+  browserproef `indelen-proef/proef-celopmerking.js` 70 van 70 op de
+  nagebootste databank; `proef-dagopmerking.js` 47 van 47; de Indelen-proef
+  gelijk aan 3.44.0 (dezelfde twee 30-dagen-controles falen op beide);
+  export cel voor cel gelijk aan 3.44.0 (op versie en tijd na); de import
+  van het Excel van april in 3.44.0 en 3.45.0 gelijk op de nieuwe
+  meldingen voor opmerkingen na. Niet gemeten: de echte databank, een echte
+  iPhone of Safari, of Microsoft Excel notities verandert bij opslaan.
+
 ## v3.44.0 — Indelen: kolom Dagopmerking
 
 Aanleiding: de vraag hoe je een dagopmerking maakt vanuit het tabblad

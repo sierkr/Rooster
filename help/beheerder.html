@@ -121,7 +121,8 @@
     <li>Kies een functiecode uit het kiezervenster. Meerdere codes zijn mogelijk (ochtend/middag).</li>
     <li>Tik op <em>Opslaan</em>. De wijziging is direct zichtbaar voor iedereen.</li>
   </ol>
-  <p>Wijzigingen binnen 30 dagen worden automatisch gemarkeerd als <em>ongelezen</em> voor de betreffende radioloog — die ziet dan een oranje driehoekje op zijn cel en een teller op de Overzicht-tab. Wijzigingen verder vooruit leveren geen melding op.</p>
+  <p>Wijzigingen binnen 30 dagen worden automatisch gemarkeerd als <em>ongelezen</em> voor de betreffende radioloog — die ziet dan een knipperend oranje driehoekje op zijn cel en een teller op de Overzicht-tab. Wijzigingen verder vooruit leveren geen melding op.</p>
+  <p>Sinds 3.45.0 geldt dat ook voor de opmerking bij een cel: is die binnen 30 dagen nieuw, gewijzigd of weggehaald (in Overzicht, via Indelen of door een import), dan knippert bij die radioloog het rode driehoekje op zijn cel tot hij op <em>Gezien</em> tikt. Collega's zien gewoon het stilstaande driehoekje.</p>
   <p>Elke roosterwijziging wordt daarnaast server-side vastgelegd in een audit-spoor dat niet vanuit de app te wijzigen is: wie wat wanneer heeft aangepast. Dat spoor is alleen voor beheerders in te zien en dient als laatste controlemiddel bij twijfel over wat er is gebeurd.</p>
 
   <h3>Opmerkingen</h3>
@@ -149,6 +150,7 @@
   </ul>
   <p><b>Op telefoon of iPad:</b> tik een cel om hem te kiezen en tik nog eens om te typen. <b>Enter</b> slaat op en opent meteen de cel eronder, zodat je een kolom kunt doortypen; ergens anders tikken slaat ook op. Het raster schuift met de vinger. Blokken kiezen en plakken kan alleen met een toetsenbord (ook een iPad met toetsenbord).</p>
   <p>In de cel zie je ook de wensen (bolletje), de vakantieplanning (kleine V) en opmerkingen (rood driehoekje); de details staan in het hulpvenstertje als je met de muis op de cel staat. Een rood omrande cel botst met een regel. Een gearceerde cel hoort bij een stoel die op die datum niet bezet is.</p>
+  <p><b>Opmerking bij een cel</b> (sinds 3.45.0): kies één cel van een radioloog, dan staat de opmerking in de regel boven het raster — ook op een telefoon. Met <b>Wijzig</b> (of <b>Opmerking erbij</b>) open je een venster met de hele opmerking; Enter is daar een nieuwe regel. Opslaan zet hem in het concept: het driehoekje wordt paars, en met Ongedaan of <b>Concept weggooien</b> haal je hem weer weg. Pas met <b>Publiceren</b> komt hij in het rooster; ligt de dag binnen 30 dagen, dan krijgt die radioloog een melding.</p>
 
   <h3>Keuzelijst</h3>
   <p>Naast typen kun je een code kiezen uit een keuzelijst. Er zijn drie standen, apart in te stellen voor de pc en voor telefoon/iPad bij <b>Beheer › Control › Overige instellingen</b> (geldt voor alle beheerders):</p>
@@ -164,7 +166,7 @@
 
   <h3>Eerst een concept, dan publiceren</h3>
   <p>Wat je typt is eerst <b>concept</b> (paarse streep onder de cel). Het concept wordt meteen bewaard, dus je kunt stoppen en later — ook op een andere pc — verder. Alleen beheerders zien het; voor radiologen verandert er niets.</p>
-  <p>Met <b>Publiceren</b> gaan de veranderde cellen het rooster in. Je ziet eerst hoeveel cellen het zijn, welke binnen 30 dagen vallen (die radiologen krijgen een melding) en welke cellen iemand anders intussen in het rooster heeft gewijzigd. Daarna volgen dezelfde stappen als bij de Excel-import: terugdraai-punt, online backup, wegschrijven, wensen bijwerken en een regel in het logboek. Alleen de veranderde cellen worden geschreven; de rest van het rooster blijft zoals het is.</p>
+  <p>Met <b>Publiceren</b> gaan de veranderde cellen het rooster in. Je ziet eerst hoeveel cellen het zijn, welke binnen 30 dagen vallen (die radiologen krijgen een melding), hoeveel opmerkingen bij een cel er veranderen en wie daarvoor een melding krijgt, en welke cellen iemand anders intussen in het rooster heeft gewijzigd. Daarna volgen dezelfde stappen als bij de Excel-import: terugdraai-punt, online backup, wegschrijven, wensen bijwerken en een regel in het logboek. Alleen de veranderde cellen worden geschreven; de rest van het rooster blijft zoals het is.</p>
   <p>Onder het raster staat de knop om de laatste publicatie (of import) terug te draaien. Er is altijd maar één terugdraai-punt: dat van de laatste import óf publicatie. <b>Concept weggooien</b> maakt het concept van dat jaar leeg, ook wat andere beheerders erin zetten; het rooster zelf verandert dan niet.</p>
   <div class="tip"><b>Let op:</b> het concept zit niet in de database-backup. Publiceer dus wat af is.</div>
 
@@ -323,7 +325,7 @@
   </ul>
 
   <h3>Cel-opmerkingen</h3>
-  <p>Opmerkingen die via de app per cel zijn ingevoerd verschijnen als Excel-noten (kleine rode driehoekjes). Ze worden ook teruggekoppeld bij een import.</p>
+  <p>Opmerkingen die via de app per cel zijn ingevoerd verschijnen als Excel-noten (kleine rode driehoekjes). Ze worden ook teruggekoppeld bij een import. Let op: Excel zet bij een nieuwe notitie zelf de naam van de schrijver ervoor (bijvoorbeeld "Fransen:"); die naam komt dan ook in de app.</p>
 
   <div class="tip"><b>Tip:</b> Je mag in Excel gerust kolommen aanpassen of verplaatsen — dankzij het verborgen <code>_kolommen</code>-blad wordt elke kolom bij import alsnog aan de juiste stoel gekoppeld. Verwijder dat verborgen blad echter niet als je het bestand wilt reimporteren.</div>
 
@@ -337,7 +339,7 @@
     <li>Pas het rooster aan in Excel. Gebruik uitsluitend geldige functiecodes in de radioloogkolommen.</li>
     <li>Sla het bestand op als <code>.xlsx</code> (niet als <code>.csv</code> of <code>.xls</code>).</li>
     <li>Ga in de app naar <span class="badge">Beheer</span> → tab <span class="badge">Excel</span> → blok <em>Excel-import</em> → kies je bestand.</li>
-    <li>Controleer de preview: aantal dagen, opmerkingen en eventuele waarschuwingen.</li>
+    <li>Controleer de preview: aantal dagen, opmerkingen, de verschillen met wat er nu in de app staat, en eventuele waarschuwingen (zie hieronder).</li>
     <li>Tik op <em>Importeer (vervangt Firestore)</em> en bevestig.</li>
   </ol>
 
@@ -346,7 +348,14 @@
     <li>Alle dagdocumenten voor het geselecteerde jaar worden vervangen.</li>
     <li>Cel-opmerkingen (Excel-noten) worden meegenomen.</li>
     <li>Wens-statussen worden automatisch bijgewerkt: een wens die nu overeenkomt met de indeling wordt op <em>Verwerkt</em> gezet; een eerder verwerkte wens die niet meer klopt wordt teruggezet naar <em>Open</em>.</li>
-    <li>Wijzigingen binnen 30 dagen worden als <em>ongelezen</em> gemarkeerd voor de betreffende radioloog.</li>
+    <li>Wijzigingen binnen 30 dagen worden als <em>ongelezen</em> gemarkeerd voor de betreffende radioloog. Sinds 3.45.0 ook een nieuwe, gewijzigde of weggehaalde opmerking bij een cel.</li>
+  </ul>
+
+  <h3>Wat de preview laat zien (sinds 3.45.0)</h3>
+  <ul>
+    <li><strong>Is het bestand ouder dan de app?</strong> Een bestand dat uit de app geëxporteerd is, weet wanneer dat was. Is er daarna in de app gepubliceerd, een ander bestand geïmporteerd, teruggedraaid of een cel gewijzigd, dan staat er een oranje waarschuwing met het aantal en de cellen die zeker teruggezet worden. Twijfel je, maak dan eerst een nieuwe export. Bij een bestand dat niet uit de app komt, kan de app niet zien hoe oud het is; dat zegt hij dan, met de laatste publicatie of import in de app.</li>
+    <li><strong>Alle verschillen</strong> met wat er nu in de app staat: codes, P, Q, R, de dagopmerking en de opmerkingen bij een cel, met een lijst (tik op <em>Toon verschillen</em>).</li>
+    <li><strong>Meldingen voor opmerkingen</strong>: hoeveel opmerkingen bij een cel binnen 30 dagen veranderen en hoeveel radiologen daarvoor een melding krijgen. Is dat veel meer dan je verwacht, annuleer dan: dan heeft Excel misschien de tekst van de notities veranderd, en zouden radiologen meldingen krijgen voor iets wat niet echt veranderd is.</li>
   </ul>
 
   <h3>Kolomdetectie bij import</h3>

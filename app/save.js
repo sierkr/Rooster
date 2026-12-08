@@ -146,7 +146,10 @@ export async function slaToewijzingOp(datum, radId, code, opmerking) {
         veld: 'cel_opmerking',
         van: oudeCelOpm || null,
         naar: opmerking || null,
-        gezien: true, // opmerking-wijzigingen hoeven geen bevestiging
+        // v3.45.0 (F, besluit Sierk 8 dec 2026): een gewijzigde opmerking is
+        // een melding voor de radioloog, net als een gewijzigde code — binnen
+        // 30 dagen. Tot 3.44.0 stond hier altijd gezien:true.
+        gezien: _isDatumNabij(datum) ? false : true,
       });
     }
 
@@ -208,7 +211,8 @@ export async function slaCelOpmerkingOp(datum, radId, opmerking) {
         veld: 'cel_opmerking',
         van: oude || null,
         naar: opmerking || null,
-        gezien: true,
+        // v3.45.0 (F): melding voor de radioloog binnen 30 dagen (zie hierboven).
+        gezien: _isDatumNabij(datum) ? false : true,
       });
     }
     await batch.commit();

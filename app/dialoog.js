@@ -60,6 +60,9 @@ function _toon({ titel, tekst, veldHtml = '', knoppen, leesWaarde = null }) {
         ev.preventDefault();
         _sluitActief(null);
       } else if (ev.key === 'Enter') {
+        // v3.45.0: in een tekstvak met meerdere regels is Enter een nieuwe
+        // regel, geen "OK".
+        if (ev.target && ev.target.tagName === 'TEXTAREA') return;
         const primair = knoppen.findIndex(k => k.primair);
         if (primair >= 0) {
           ev.preventDefault();
@@ -146,6 +149,34 @@ export function vraagTekst(titel, tekst, opties = {}) {
       const v = el.querySelector('[data-dlg-veld]')?.value ?? '';
       if (opties.leegMag) return v;
       return v.trim() ? v : null;
+    },
+  });
+}
+
+/**
+ * v3.45.0: opmerking bij een cel bewerken (tabblad Indelen). Tekstvak met
+ * meerdere regels en drie knoppen. Geeft:
+ *   { actie: 'opslaan', tekst }  — Opslaan (lege tekst = weghalen)
+ *   { actie: 'leeg' }            — Leegmaken
+ *   null                         — Annuleren, Escape of naast het venster
+ */
+export function vraagOpmerking(titel, tekst, waarde = '') {
+  const veilig = (x) => String(x == null ? '' : x)
+    .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  const veldHtml = `
+    <textarea class="input" data-dlg-veld rows="4" autocomplete="off"
+      style="width: 100%; box-sizing: border-box; margin-bottom: 1rem; resize: vertical; font-size: 16px;">${veilig(waarde)}</textarea>`;
+  return _toon({
+    titel, tekst, veldHtml,
+    knoppen: [
+      { label: 'Annuleren', waarde: null },
+      { label: 'Leegmaken', waarde: 'leeg' },
+      { label: 'Opslaan', waarde: 'opslaan', primair: true },
+    ],
+    leesWaarde: (el, knop) => {
+      if (knop.waarde === 'leeg') return { actie: 'leeg' };
+      if (knop.waarde !== 'opslaan') return null;
+      return { actie: 'opslaan', tekst: el.querySelector('[data-dlg-veld]')?.value ?? '' };
     },
   });
 }
