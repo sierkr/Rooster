@@ -576,7 +576,10 @@ function tekenTabel() {
       // Dagopmerking: de tekst in een eigen vakje dat niet meetelt voor de
       // breedte. Zo bepaalt de kop ("Dagopmerking") hoe breed de kolom is, en
       // loopt een langere opmerking uit op puntjes.
-      const inhoud = k.id === OPM_KOLOM ? `<span class="ind-opm-tekst">${esc(tekst)}</span>` : esc(tekst);
+      // v3.46.1: kolom R ook (hooguit zo breed als Dagopmerking, ook op een
+      // telefoon); de breedte zet pasBreedteAan().
+      const inhoud = k.id === OPM_KOLOM ? `<span class="ind-opm-tekst">${esc(tekst)}</span>`
+        : k.id === '_interv' ? `<span class="ind-r-tekst">${esc(tekst)}</span>` : esc(tekst);
       return `<td class="${klassen.join(' ')}" data-r="${r}" data-c="${c}"${titel}>${inhoud}${markers}</td>`;
     }).join('');
 
@@ -653,14 +656,25 @@ function pasBreedteAan() {
     ? passendeMaten(kolomGewichten(ui.kolSoorten || [], langsteInterventiePx(tabel)), scroll.clientWidth)
     : null;
   let cg = tabel.querySelector('colgroup');
+  const koppen = tabel.querySelectorAll('thead th');
+  const rKop = koppen[(ui.kolSoorten || []).indexOf('interv')];
   if (!maten) {
     if (cg) cg.remove();
     tabel.classList.remove('ind-passend');
     tabel.style.removeProperty('width');
     tabel.style.removeProperty('--ind-l');
     tabel.style.removeProperty('--ind-links');
+    // v3.46.1: ook op een telefoon is R zo breed als de langste tekst, hooguit
+    // zo breed als Dagopmerking (de tekst zelf telt niet mee: .ind-r-tekst).
+    const sKop = koppen[(ui.kolSoorten || []).indexOf('opm')];
+    if (rKop && sKop) {
+      const breed = Math.min(langsteInterventiePx(tabel), sKop.getBoundingClientRect().width);
+      if (breed > 0) { rKop.style.width = breed + 'px'; rKop.style.minWidth = breed + 'px'; }
+      else { rKop.style.removeProperty('width'); rKop.style.removeProperty('min-width'); }
+    }
     return;
   }
+  if (rKop) { rKop.style.removeProperty('width'); rKop.style.removeProperty('min-width'); }
   if (!cg) { cg = document.createElement('colgroup'); tabel.prepend(cg); }
   cg.innerHTML = maten.kolommen.map(b => `<col style="width:${b}px">`).join('');
   tabel.style.width = maten.tabelBreedte + 'px';
@@ -742,7 +756,19 @@ function tekenCelregel() {
   } else if (!_isEnkel()) {
     html = '<span class="muted ind-celregel-tekst">Kies één cel om de opmerking te zien of te wijzigen.</span>';
   } else if (kol.extra) {
-    html = `<span class="muted ind-celregel-tekst">${esc(kol.header)}, ${_dagLabel(datum)}: in deze kolom typ je in de cel zelf.</span>`;
+    // v3.46.1: staat er tekst in P, Q, R of Dagopmerking, dan staat die hier
+    // (op een telefoon werkt "muis erboven" niet). Past hij niet op de regel,
+    // dan opent "Hele tekst" een venster; de regel zelf blijft één regel hoog,
+    // zodat het raster niet verspringt.
+    const tekst = zichtbareTekst(ui.concept, state.indelingMap, datum, kol.id);
+    if (!tekst) {
+      html = `<span class="muted ind-celregel-tekst">${esc(kol.header)}, ${_dagLabel(datum)}: in deze kolom typ je in de cel zelf.</span>`;
+    } else {
+      const c = ui.concept[celSleutel(datum, kol.id)];
+      const conceptTekst = c ? ' <span class="ind-celregel-concept">(concept)</span>' : '';
+      html = `<span class="ind-celregel-tekst"><b>${esc(kol.header)}</b> ${_dagLabel(datum)} &nbsp;<span class="muted">${esc(_extraNaam(kol))}:</span> ${esc(String(tekst).replace(/\s*\n\s*/g, ' '))}${conceptTekst}</span>` +
+        '<button type="button" class="btn ind-celregel-heel" onclick="window.indCelTekst()">Hele tekst</button>';
+    }
   } else {
     const kolomId = celOpmKolom(kol.id);
     const c = ui.concept[celSleutel(datum, kolomId)];
@@ -753,7 +779,27 @@ function tekenCelregel() {
       `<button type="button" class="btn" onclick="window.indCelOpm()">${tekst ? 'Wijzig' : 'Opmerking erbij'}</button>`;
   }
   if (vak.dataset.html !== html) { vak.innerHTML = html; vak.dataset.html = html; }
+  const heel = vak.querySelector('.ind-celregel-heel');
+  const regelTekst = vak.querySelector('.ind-celregel-tekst');
+  if (heel && regelTekst) {
+    heel.hidden = true;
+    heel.hidden = !(regelTekst.scrollWidth > regelTekst.clientWidth + 1);
+  }
 }
+
+// v3.46.1: korte naam van P, Q, R en Dagopmerking voor de regel en het venster.
+function _extraNaam(kol) {
+  return kol.id === OPM_KOLOM ? 'Dagopmerking' : (kol.titel || kol.header);
+}
+
+// v3.46.1: de hele tekst van een cel in P, Q, R of Dagopmerking (alleen lezen).
+window.indCelTekst = function() {
+  const kol = ui.kolommen[ui.actief.c];
+  const datum = ui.datums[ui.actief.r];
+  if (!kol || !kol.extra || !datum) return;
+  const tekst = zichtbareTekst(ui.concept, state.indelingMap, datum, kol.id);
+  meld(`${_extraNaam(kol)}, ${_dagLabel(datum)}`, tekst || '(leeg)').then(() => vangFocus());
+};
 
 // C: het venster met de hele opmerking. Opslaan zet hem in het concept.
 window.indCelOpm = async function() {
@@ -926,7 +972,8 @@ function werkCelBij(r, c) {
   if (!td || !kol) return;
   const datum = ui.datums[r];
   const tekst = zichtbareTekst(ui.concept, state.indelingMap, datum, kol.id);
-  const opmVak = kol.id === OPM_KOLOM ? td.querySelector('.ind-opm-tekst') : null;
+  const opmVak = kol.id === OPM_KOLOM ? td.querySelector('.ind-opm-tekst')
+    : kol.id === '_interv' ? td.querySelector('.ind-r-tekst') : null;
   if (opmVak) {
     opmVak.textContent = tekst;
     const c = ui.concept[celSleutel(datum, kol.id)];

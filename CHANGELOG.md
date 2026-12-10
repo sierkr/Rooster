@@ -1,3 +1,32 @@
+## v3.46.1 — Kolom R ook op de telefoon begrensd; tekst van P, Q, R in de regel
+
+Aanleiding: Sierk in test (10 dec 2026): "R in 2026 is nog steeds te breed
+… In ieder geval stuk breder dan kolom S" — "Op pc niet, iphone wel". In
+3.46.0 gold de grens voor R alleen op de pc; op de telefoon bleef alles zoals
+het was, ook R (gemeten in de nabootsing, iPhone staand met een tekst van 57
+tekens: R 310 breed, Dagopmerking 90). De wens "Geef meteen kolom R een
+maximale breedte" gold voor R overal. Besluit Sierk (JA BOUWEN, 10 dec
+2026), plan A t/m E. Bevat 3.46.0.
+
+- **A.** Op de telefoon (en in een pc-venster smaller dan 600) is R zo breed
+  als de langste tekst van het jaar, hooguit zo breed als Dagopmerking. De
+  tekst staat in een eigen vakje (`.ind-r-tekst`, zoals `.ind-opm-tekst`)
+  dat niet meetelt voor de breedte; `pasBreedteAan()` zet de breedte op de
+  kop van R. Langer = puntjes.
+- **B.** De regel boven het raster toont bij een cel in P, Q, R of
+  Dagopmerking de tekst zelf ("R do 11-03 Interventie: …"). Past hij niet,
+  dan opent **Hele tekst** een venster met alles (alleen lezen). De regel
+  blijft één regel hoog, dus het raster verspringt niet. Lege cel: de oude
+  uitleg.
+- **C.** Verder niets veranderd op de telefoon of de pc.
+
+Gemeten (nagebootste databank): 175 unit-tests; `proef-passend.py` 47 van 47
+(nieuw: iPhone staand en liggend R ≤ Dagopmerking en de andere kolommen even
+breed als in 3.45.0, lege R even smal als in 3.45.0, regel, Hele tekst,
+typen met de vinger); `proef-indelen.js` gelijk aan 3.45.0;
+`proef-dagopmerking.js` 47/47; `proef-celopmerking.js` 70/70. Niet gemeten:
+een echte iPhone met Safari.
+
 ## v3.46.0 — Indelen past op een pc in de breedte; kolom R begrensd
 
 Aanleiding: foto van Sierk (10 dec 2026) van Indelen op een laptop: "teveel

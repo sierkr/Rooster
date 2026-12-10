@@ -137,7 +137,7 @@
   /* v3.44.0 Dagopmerking: de kop bepaalt de breedte (het tekstvakje telt niet
      mee: breedte 0, minstens de hele cel); langere tekst loopt uit op puntjes. */
   .ind-tabel td.ind-opm { text-align: left; }
-  .ind-opm-tekst { display: block; width: 0; min-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .ind-opm-tekst, .ind-r-tekst { display: block; width: 0; min-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } /* v3.46.1: ook R */
   .ind-invoer.ind-invoer-opm { width: 18em; min-width: 100%; max-width: 75vw; text-align: left; font-weight: 400; padding: 0 4px; }
   .ind-cel.ind-concept { border-bottom: 3px solid #7f56d9; font-style: italic; }
   /* v3.45.0 (D): opmerking bij een cel in het concept — paars driehoekje. */
@@ -147,6 +147,7 @@
   .ind-celregel-tekst { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .ind-celregel-concept { color: #7f56d9; font-style: italic; }
   .ind-celregel .btn { padding: 4px 12px; font-size: 13px; flex: none; }
+  .ind-celregel .btn[hidden] { display: none; }
   .ind-cel.ind-concept.ind-leeg { background: #f3effc; }
   .ind-cel.ind-waarsch { box-shadow: inset 0 0 0 2px #ef9f27; }
   .ind-cel.ind-fout { box-shadow: inset 0 0 0 2px #c0392b; }
