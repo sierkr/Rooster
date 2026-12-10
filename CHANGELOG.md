@@ -1,3 +1,47 @@
+## v3.46.0 — Indelen past op een pc in de breedte; kolom R begrensd
+
+Aanleiding: foto van Sierk (10 dec 2026) van Indelen op een laptop: "teveel
+uitgerekt". Indelen had als enige tabblad geen breedtegrens, terwijl het
+rooster zelf klein bleef: tabbladen, de regel boven het raster en het
+terugdraaiblok liepen over het hele scherm, rechts van het rooster bleef een
+leeg wit vlak. Wens: "voorkomen dat er horizontaal geschoven moet worden.
+Ook als er in de toekomst nog een kolom bij komt" en "Geef meteen kolom R
+een maximale breedte". Besluit Sierk (JA BOUWEN, 10 dec 2026), plan A t/m H.
+
+- **A. Passend in de breedte** (`app/passend.js`, rekenwerk met unit-tests):
+  op een pc en tablet verdelen de kolommen samen de hele breedte van het
+  schuifvak (`table-layout: fixed` met een `<colgroup>`). Venster groter of
+  kleiner, of een kolom erbij: het past zich vanzelf aan.
+- **B. Letters** groeien mee van 12 tot hooguit 14,4 (rijen even hard). Op
+  een laptop van 1536 breed: 16 dagen in beeld in plaats van 19.
+- **C. Ondergrens:** niet kleiner dan 0,7 keer de gewone breedte en letters
+  9,6; daaronder komt het schuiven terug (op 1536 breed pas bij 29 extra
+  kolommen als R op zijn breedst is).
+- **D. Heel breed scherm:** hooguit 1,6 keer; het rooster staat dan in het
+  midden en tabbladen en regel worden even breed (`--ind-max` op `.app`,
+  alleen zolang Indelen open is).
+- **E. Kolom R (Interventie):** zo breed als de langste tekst van het jaar
+  (concept meegeteld), minstens als P en Q, hooguit als Dagopmerking.
+  Langer = puntjes; de hele tekst staat in het hulpvenstertje met de muis
+  erboven.
+- **F. P en Q:** vaste smalle breedte; langere tekst ook met puntjes en het
+  hulpvenstertje.
+- **G. Niet veranderd:** de telefoon, staand én liggend (de korte kant van
+  het scherm telt), een pc-venster smaller dan 600, de andere tabbladen,
+  kleuren, typen, plakken, publiceren. Het brede invoervak van de
+  Dagopmerking blijft buiten de cel steken, maar niet meer buiten het
+  venster (anders kwam er alsnog een schuifbalk).
+
+Gemeten (nagebootste databank, headless Chromium): 175 unit-tests (13
+nieuw); `indelen-proef/proef-passend.py` 28 van 28 (laptop 1536, schuifbalk
+zoals Windows, 1280, 3000, venster smaller en weer breder, iPhone staand en
+liggend gelijk aan 3.45.0, iPad staand, 3/28/29 kolommen erbij, typen in
+Dagopmerking en R); `proef-indelen.js` 109 van 111, gelijk aan 3.45.0 (de
+twee bekende 30-dagen-controles); `proef-dagopmerking.js` 47 van 47;
+`proef-celopmerking.js` 70 van 70. Niet gemeten: Chrome op Windows zelf, de
+laptop van Sierk, een echte iPad (staand worden de vakjes daar kleiner dan
+in 3.45.0), Safari.
+
 ## v3.45.0 — Opmerking bij een cel in Indelen, meldingen, oud Excel-bestand
 
 Aanleiding: in week 52 stonden driehoekjes met "Fransen: clinix" (Excel-

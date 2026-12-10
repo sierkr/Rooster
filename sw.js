@@ -2,7 +2,7 @@
 // Cache-naam bevat versienummer. Bij een nieuwe versie worden oude caches
 // automatisch verwijderd en alle bestanden opnieuw gecached.
 
-const VERSION = '3.45.0';
+const VERSION = '3.46.0';
 const CACHE = `rooster-${VERSION}`;
 
 const PRECACHE = [
@@ -28,6 +28,7 @@ const PRECACHE = [
   './app/kolommen.js',
   './app/concept.js',
   './app/importverschil.js',
+  './app/passend.js',
   './app/dubbel.js',
   './app/views/radioloog.js',
   './app/views/jaaroverzicht.js',

@@ -44,6 +44,7 @@ import {
   isCelOpmKolom, celOpmKolom, stoelVanCelOpm,
 } from '../concept.js';
 import { opmMeldingen } from '../importverschil.js';
+import { isPassendScherm, kolomGewichten, passendeMaten } from '../passend.js';
 import {
   schrijfDagenWeg, valideerDagenTegenRegels, NABIJ_DAGEN,
 } from '../import.js';
@@ -512,6 +513,11 @@ function tekenTabel() {
       ${R.eisen.functieLetters.map(l => `<th class="ind-ind" title="${esc(functieNaam(l) || l)} — staat hier als hij die dag nog ontbreekt">${esc(l)}</th>`).join('')}
     </tr>`;
 
+  // v3.46.0: soort per kolom, in de volgorde van de kop (voor pasBreedteAan).
+  ui.kolSoorten = ['dag', 'datum',
+    ...R.kolommen.map(k => k.id === OPM_KOLOM ? 'opm' : k.id === '_interv' ? 'interv' : k.extra ? 'extra' : 'rad'),
+    'aantal', ...R.eisen.functieLetters.map(() => 'ind')];
+
   const rijen = R.datums.map((datum, r) => {
     const d = new Date(datum + 'T12:00:00');
     const dagIdx = d.getDay() === 0 ? 6 : d.getDay() - 1;
@@ -559,7 +565,7 @@ function tekenTabel() {
         if (c === nRad) klassen.push('ind-scheiding');
         if (k.id === OPM_KOLOM) klassen.push('ind-opm');
       }
-      if (k.id === OPM_KOLOM && tekst) titels.push(tekst); // de hele opmerking
+      if (k.extra && tekst) titels.push(tekst); // de hele tekst (P, Q, R, Dagopmerking; v3.46.0 ook P, Q, R)
       if (concept) {
         klassen.push('ind-concept');
         titels.unshift(`Concept — in het rooster: ${concept.was || '(leeg)'}`);
@@ -618,9 +624,60 @@ function tekenTabel() {
 
 // Het schuifvak vult de rest van het zichtbare scherm (bouwnorm E1: meet het
 // écht zichtbare deel, niet 100vh).
+// v3.46.0: op een pc past het rooster in de breedte van het venster, ook als
+// er kolommen bijkomen (wens Sierk, 10 dec 2026). Het rekenwerk staat in
+// app/passend.js; hier alleen meten en neerzetten. Een telefoon (ook
+// liggend) blijft zoals hij was. Pas onder de ondergrens komt het schuiven
+// terug.
+let _meetVak = null;
+function langsteInterventiePx(tabel) {
+  if (!ui.kolommen.some(k => k.id === '_interv')) return 0;
+  _meetVak = _meetVak || document.createElement('canvas').getContext('2d');
+  if (!_meetVak) return 0;
+  _meetVak.font = `400 12px ${getComputedStyle(tabel).fontFamily}`;
+  let langst = 0;
+  for (const datum of ui.datums) {
+    const t = zichtbareTekst(ui.concept, state.indelingMap, datum, '_interv');
+    if (t) langst = Math.max(langst, _meetVak.measureText(String(t)).width);
+  }
+  return langst ? langst + 10 : 0;
+}
+
+function pasBreedteAan() {
+  const scroll = el('ind-scroll');
+  const tabel = scroll && scroll.querySelector('.ind-tabel');
+  if (!tabel) return;
+  const app = document.querySelector('.app');
+  if (app) app.style.removeProperty('--ind-max');
+  const maten = isPassendScherm(window.innerWidth, window.screen?.width, window.screen?.height)
+    ? passendeMaten(kolomGewichten(ui.kolSoorten || [], langsteInterventiePx(tabel)), scroll.clientWidth)
+    : null;
+  let cg = tabel.querySelector('colgroup');
+  if (!maten) {
+    if (cg) cg.remove();
+    tabel.classList.remove('ind-passend');
+    tabel.style.removeProperty('width');
+    tabel.style.removeProperty('--ind-l');
+    tabel.style.removeProperty('--ind-links');
+    return;
+  }
+  if (!cg) { cg = document.createElement('colgroup'); tabel.prepend(cg); }
+  cg.innerHTML = maten.kolommen.map(b => `<col style="width:${b}px">`).join('');
+  tabel.style.width = maten.tabelBreedte + 'px';
+  tabel.style.setProperty('--ind-l', maten.letter.toFixed(3));
+  tabel.style.setProperty('--ind-links', (maten.kolommen[0] || 34) + 'px');
+  tabel.classList.add('ind-passend');
+  // Heel breed scherm: het rooster wordt niet groter dan de bovengrens; de
+  // tabbladen en de regel erboven worden dan even breed als het rooster.
+  if (maten.smaller && app) {
+    app.style.setProperty('--ind-max', (app.clientWidth - scroll.clientWidth + maten.tabelBreedte) + 'px');
+  }
+}
+
 function pasHoogteAan() {
   const scroll = el('ind-scroll');
   if (!scroll) return;
+  pasBreedteAan();
   const boven = scroll.getBoundingClientRect().top;
   const hoogte = Math.max(240, window.innerHeight - Math.max(boven, 0) - 16);
   scroll.style.height = hoogte + 'px';
@@ -823,6 +880,12 @@ function toonInvoer(input) {
   const ruimte = sr.left + scroll.clientWidth - vastRechts;
   const cel = input.parentNode.getBoundingClientRect().width;
   if (input.getBoundingClientRect().width > ruimte) input.style.width = Math.max(cel, ruimte) + 'px';
+  // v3.46.0: past het rooster in de breedte, dan mag het vak er rechts niet
+  // buiten steken (anders verschijnt er alsnog een schuifbalk).
+  if (scroll.querySelector('.ind-tabel.ind-passend')) {
+    const rechts = sr.left + scroll.clientWidth - input.getBoundingClientRect().left;
+    if (input.getBoundingClientRect().width > rechts) input.style.width = Math.max(cel, rechts) + 'px';
+  }
   const ir = input.getBoundingClientRect();
   const teVer = ir.right - (sr.left + scroll.clientWidth);
   if (teVer > 0) scroll.scrollLeft += teVer;

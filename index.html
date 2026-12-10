@@ -103,7 +103,7 @@
 
   .legend { background: rgba(0,0,0,0.04); border-radius: 8px; padding: 10px 12px; margin-top: 0.75rem; }
   /* ---- v3.36.0: tabblad Indelen (het jaar als Excel-blad) ------------------ */
-  .app.app-breed { max-width: none; }
+  .app.app-breed { max-width: var(--ind-max, none); } /* v3.46.0: --ind-max alleen op een heel breed scherm (app/passend.js) */
   .ind-balk { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin-bottom: 6px; }
   .ind-jaar { display: flex; align-items: center; gap: 6px; }
   .ind-jaartal { font-size: 18px; font-weight: 600; min-width: 52px; text-align: center; }
@@ -203,6 +203,17 @@
   .ind-tabel td.ind-ind { min-width: 22px; color: #888; font-style: italic; font-size: 10px; }
   .ind-tabel td.ind-ontbreekt { background: #ffc7ce; color: #9c0006; font-weight: 700; font-style: normal; }
   .ind-dagfout { color: #c0392b; font-weight: 700; margin-left: 3px; }
+  /* v3.46.0: op een pc past het rooster in de breedte van het venster
+     (wens Sierk, 10 dec 2026; rekenwerk in app/passend.js). De breedtes
+     staan in een <colgroup>, letters en rijhoogte volgen --ind-l. Een cel
+     knipt lange tekst af met puntjes; de Dagopmerking niet, want zijn brede
+     invoervak steekt bewust buiten de cel uit. */
+  .ind-tabel.ind-passend { table-layout: fixed; font-size: calc(12px * var(--ind-l, 1)); }
+  .ind-tabel.ind-passend th { font-size: calc(11px * var(--ind-l, 1)); padding: 4px 2px; overflow: hidden; text-overflow: ellipsis; }
+  .ind-tabel.ind-passend td { min-width: 0; height: calc(22px * var(--ind-l, 1)); padding: 0 2px; }
+  .ind-tabel.ind-passend td:not(.ind-opm) { overflow: hidden; text-overflow: ellipsis; }
+  .ind-tabel.ind-passend .ind-vast, .ind-tabel.ind-passend .ind-vast2 { min-width: 0; width: auto; padding-left: 4px; }
+  .ind-tabel.ind-passend .ind-vast2 { left: var(--ind-links, 34px); }
   @media (prefers-color-scheme: dark) {
     .ind-scroll { background: #222; border-color: rgba(255,255,255,0.12); }
     .ind-tabel td { border-color: #333; }
